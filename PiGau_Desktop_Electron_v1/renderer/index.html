@@ -728,8 +728,11 @@ function renderAppConnect() {
           <h1 class="text-[22px] font-extrabold text-[#14353C]">App Connect</h1>
           <p class="text-[13px] text-[#5B757A]">Phân quyền Đọc / Ghi / Thực hiện độc lập cho từng ứng dụng.</p>
         </div>
-        <div class="flex gap-1.5">
-          ${cats.map(c => `<button data-app-cat="${c.id}" class="px-3.5 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer ${state.appCategory === c.id ? 'bg-[#155963] text-white' : 'bg-white border border-[#D7E5E3] text-[#4C686E]'}">${c.lbl}</button>`).join('')}
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex gap-1.5">
+            ${cats.map(c => `<button data-app-cat="${c.id}" class="px-3.5 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer ${state.appCategory === c.id ? 'bg-[#155963] text-white' : 'bg-white border border-[#D7E5E3] text-[#4C686E]'}">${c.lbl}</button>`).join('')}
+          </div>
+          <button id="addAppBtn" class="px-3.5 py-1.5 rounded-xl btn-primary text-[12px] font-bold cursor-pointer">+ Thêm ứng dụng</button>
         </div>
       </div>
 
@@ -1046,14 +1049,65 @@ function bindEvents() {
   const addAI = document.getElementById('addAIBtn');
   if (addAI) addAI.onclick = () => openModal('Thêm mô hình AI', `
     <div class="space-y-3">
+      <div class="text-[12px] text-[#5B757A]">Chọn nhanh hoặc tự nhập tên AI (sẽ thêm ở trạng thái <b>A. Đã thêm</b> — chưa giả kết nối):</div>
+      <div class="flex flex-wrap gap-1.5">
+        ${['ChatGPT','Claude','Gemini','Perplexity','Grok','DeepSeek','Copilot','Mistral','Llama'].map(n =>
+          `<button type="button" data-ai-preset="${n}" class="px-2.5 py-1 rounded-lg bg-[#EEF5F4] hover:bg-[#D7EBE8] text-[#14353C] text-[12px] font-semibold cursor-pointer">${n}</button>`
+        ).join('')}
+      </div>
       <input id="newAIName" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D7E5E3]" placeholder="Tên AI (vd: Perplexity, Mistral...)" />
       <button id="saveAI" class="w-full py-2.5 rounded-xl btn-primary font-bold cursor-pointer">Thêm ở trạng thái A. Đã thêm</button>
     </div>
-  `, (b) => b.querySelector('#saveAI').onclick = () => {
-    const name = b.querySelector('#newAIName').value.trim();
-    if (!name) return;
-    state.aiModels.push({ id: 'ai_' + Date.now(), name, color: '#1F6F78', initial: name[0].toUpperCase(), level: 'A', enabled: false, scope: 'Chưa cấp quyền', lastVerified: '—' });
-    saveState(); closeModal(); render();
+  `, (b) => {
+    b.querySelectorAll('[data-ai-preset]').forEach(btn => btn.onclick = () => {
+      b.querySelector('#newAIName').value = btn.dataset.aiPreset;
+    });
+    b.querySelector('#saveAI').onclick = () => {
+      const name = b.querySelector('#newAIName').value.trim();
+      if (!name) return;
+      state.aiModels.push({ id: 'ai_' + Date.now(), name, color: '#1F6F78', initial: name[0].toUpperCase(), level: 'A', enabled: false, scope: 'Chưa cấp quyền', lastVerified: '—' });
+      saveState(); closeModal(); render();
+      if (typeof toast === 'function') toast(`Đã thêm ${name} (A. Đã thêm)`);
+    };
+  });
+
+  const addAppBtn = document.getElementById('addAppBtn');
+  if (addAppBtn) addAppBtn.onclick = () => openModal('Thêm ứng dụng', `
+    <div class="space-y-3">
+      <div class="text-[12px] text-[#5B757A]">Chọn nhanh hoặc tự nhập ứng dụng bạn muốn PiGau quản lý quyền:</div>
+      <div class="flex flex-wrap gap-1.5">
+        ${[['Excel','office'],['Word','office'],['PowerPoint','office'],['CapCut','office'],['Zalo','comm'],['Telegram','comm'],['Slack','comm'],['Zoom','comm'],['Notion','office'],['Chrome','office']].map(([n,c]) =>
+          `<button type="button" data-app-preset="${n}" data-app-pcat="${c}" class="px-2.5 py-1 rounded-lg bg-[#EEF5F4] hover:bg-[#D7EBE8] text-[#14353C] text-[12px] font-semibold cursor-pointer">${n}</button>`
+        ).join('')}
+      </div>
+      <input id="newAppName" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D7E5E3]" placeholder="Tên ứng dụng (vd: Excel, Zalo, Notion...)" />
+      <select id="newAppCat" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D7E5E3] bg-white">
+        <option value="office">Văn phòng / Sáng tạo</option>
+        <option value="comm">Liên lạc</option>
+      </select>
+      <div class="flex items-center gap-4 text-[13px] text-[#14353C]">
+        <label class="flex items-center gap-1.5"><input id="newAppRead" type="checkbox" checked /> Đọc</label>
+        <label class="flex items-center gap-1.5"><input id="newAppWrite" type="checkbox" /> Ghi</label>
+        <label class="flex items-center gap-1.5"><input id="newAppExec" type="checkbox" /> Thực hiện</label>
+      </div>
+      <button id="saveAppBtn" class="w-full py-2.5 rounded-xl btn-primary font-bold cursor-pointer">Thêm ứng dụng</button>
+    </div>
+  `, (b) => {
+    b.querySelectorAll('[data-app-preset]').forEach(btn => btn.onclick = () => {
+      b.querySelector('#newAppName').value = btn.dataset.appPreset;
+      b.querySelector('#newAppCat').value = btn.dataset.appPcat;
+    });
+    b.querySelector('#saveAppBtn').onclick = () => {
+      const name = b.querySelector('#newAppName').value.trim();
+      if (!name) return;
+      const cat = b.querySelector('#newAppCat').value || 'office';
+      const read = b.querySelector('#newAppRead').checked;
+      const write = b.querySelector('#newAppWrite').checked;
+      const execute = b.querySelector('#newAppExec').checked;
+      state.apps.push({ id: 'app_' + Date.now(), name, cat, enabled: true, perms: { read, write, execute } });
+      saveState(); closeModal(); render();
+      if (typeof toast === 'function') toast(`Đã thêm ứng dụng ${name}!`);
+    };
   });
 
   // Agents
@@ -1497,6 +1551,7 @@ render();
           display_name: a.name,
           level: isCam ? 'B_EXTERNAL_LOGIN' : (a.enabled ? 'C_OAUTH_AUTHORIZED' : 'A_ADDED'),
           enabled: !!a.enabled,
+          granted_scopes: [],
           allowed_actions: acts.length ? acts : ['read'],
         });
       }
@@ -2707,12 +2762,54 @@ render();
     return null;
   }
 
+  function pickBestVoice(langCode) {
+    if (!('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+    const saved = localStorage.getItem('pigau_tts_voice_uri');
+    if (saved) {
+      const exact = voices.find(v => v.voiceURI === saved);
+      if (exact) return exact;
+    }
+    const target = (langCode && langCode !== 'auto' ? langCode : (navigator.language || 'vi-VN')).toLowerCase();
+    const prefix = target.split('-')[0];
+    const score = (v) => {
+      const vl = (v.lang || '').toLowerCase();
+      const vn = (v.name || '').toLowerCase();
+      let s = 0;
+      if (vl === target) s += 40;
+      else if (vl.startsWith(prefix)) s += 25;
+      if (/enhanced|premium|neural|natural|siri|studio/i.test(vn)) s += 30;
+      if (/linh|samantha|ava|zoe|allison|daniel|kyoko|yuna|tingting|mei-jia/i.test(vn)) s += 15;
+      if (v.localService) s += 5;
+      return s;
+    };
+    const ranked = voices.slice().sort((a, b) => score(b) - score(a));
+    return score(ranked[0]) > 0 ? ranked[0] : voices[0];
+  }
+
+  function stripMarkdownForSpeech(txt) {
+    return String(txt || '')
+      .replace(/\*\*/g, '')
+      .replace(/\*/g, '')
+      .replace(/^#+\s*/gm, '')
+      .replace(/`/g, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .trim();
+  }
+
   function speakText(txt, langCode) {
     if (!('speechSynthesis' in window) || !txt) return;
+    const clean = stripMarkdownForSpeech(txt);
+    if (!clean) return;
     window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(txt);
-    u.lang = (langCode && langCode !== 'auto') ? langCode : (navigator.language || 'vi-VN');
-    u.rate = 1.0;
+    const u = new SpeechSynthesisUtterance(clean);
+    const desiredLang = (langCode && langCode !== 'auto') ? langCode : (navigator.language || 'vi-VN');
+    u.lang = desiredLang;
+    const best = pickBestVoice(desiredLang);
+    if (best) u.voice = best;
+    u.rate = 0.98;
+    u.pitch = 1.0;
     window.speechSynthesis.speak(u);
   }
 
@@ -3294,37 +3391,369 @@ render();
 </script>
 
 
-<!-- PiGau Desktop Electron Native App Launcher Bridge -->
+<!-- PiGau Desktop Electron v3 Bridge: Real Mic (Gemini STT) + Hardened App Launcher + Voice Picker -->
+<style>
+  #pg-electron-rec-pill {
+    position: fixed;
+    bottom: 66px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10050;
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 16px;
+    border-radius: 999px;
+    background: #14353C;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.22);
+  }
+  #pg-electron-rec-pill.show { display: flex; }
+  #pg-electron-rec-dot {
+    width: 10px; height: 10px; border-radius: 50%; background: #ef4444;
+    animation: pgRecPulse 1s infinite;
+  }
+  @keyframes pgRecPulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.25); } }
+  #pg-voice-picker-pill {
+    position: fixed;
+    bottom: 16px;
+    left: 250px;
+    z-index: 9996;
+    max-width: 185px;
+    padding: 7px 10px;
+    border-radius: 999px;
+    border: 1px solid #C8DDD9;
+    background: #fff;
+    color: #14353C;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(20,53,60,0.08);
+  }
+</style>
+<div id="pg-electron-rec-pill">
+  <span id="pg-electron-rec-dot"></span>
+  <span id="pg-electron-rec-label">Đang ghi âm...</span>
+  <button id="pg-electron-rec-stop" type="button" style="background:#ef4444;color:#fff;border:none;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;">Gửi</button>
+</div>
 <script>
 (function () {
-  if (!window.pigauNative || !window.pigauNative.isElectron) return;
-  const MAP = [
-    [/\bexcel\b/i, 'excel'],
-    [/\bword\b/i, 'word'],
-    [/\bpowerpoint\b|\bppt\b/i, 'powerpoint'],
-    [/\bcapcut\b/i, 'capcut'],
-    [/\bsafari\b/i, 'safari'],
-    [/\bchrome\b/i, 'chrome'],
-    [/\bnotes?\b|ghi chú|notepad/i, 'notes'],
-    [/\bcalculator\b|\bcalc\b|máy tính/i, 'calculator'],
-    [/\bfinder\b|\bexplorer\b|tệp|thư mục/i, 'finder'],
+  const SUPABASE_URL = 'https://nzfdafsapjeqcpkpahcj.supabase.co';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_yQrt2Jyd5Akse67uq2H3HA_Wj0kYCfg';
+  const EDGE_URL = `${SUPABASE_URL}/functions/v1/super-responder`;
+
+  // ---------- 1. HARDENED NATIVE APP LAUNCHER (with typo tolerance) ----------
+  const APP_MAP = [
+    [/\b(excel|exel|excell|exl)\b/i, 'excel'],
+    [/\b(word|winword)\b/i, 'word'],
+    [/\b(power\s*point|ppt|pptx)\b/i, 'powerpoint'],
+    [/\b(cap\s*cut|capcut)\b/i, 'capcut'],
+    [/\b(safari)\b/i, 'safari'],
+    [/\b(chrome|chorme|google chrome)\b/i, 'chrome'],
+    [/\b(zalo)\b/i, 'zalo'],
+    [/\b(telegram|tele)\b/i, 'telegram'],
+    [/\b(zoom)\b/i, 'zoom'],
+    [/\b(slack)\b/i, 'slack'],
+    [/\b(discord)\b/i, 'discord'],
+    [/\b(notion)\b/i, 'notion'],
+    [/\b(spotify)\b/i, 'spotify'],
+    [/\b(music|nhạc)\b/i, 'music'],
+    [/\b(photos?|ảnh)\b/i, 'photos'],
+    [/\b(mail|email)\b/i, 'mail'],
+    [/\b(calendar|lịch)\b/i, 'calendar'],
+    [/\b(preview)\b/i, 'preview'],
+    [/\b(textedit)\b/i, 'textedit'],
+    [/\b(vs\s*code|vscode)\b/i, 'vscode'],
+    [/\b(notes?|ghi chú|notepad)\b/i, 'notes'],
+    [/\b(calculator|calc|máy tính)\b/i, 'calculator'],
+    [/\b(finder|explorer|tệp|thư mục)\b/i, 'finder'],
+    [/\b(settings?|cài đặt hệ thống)\b/i, 'settings'],
   ];
 
-  const origExec = typeof executeDesktopCommand === 'function' ? executeDesktopCommand : null;
-  if (origExec) {
-    window.executeDesktopCommand = async function (text) {
-      const clean = String(text || '').trim();
-      if (/^(mở|mo|open|launch|start)\s+/i.test(clean)) {
-        for (const [rx, key] of MAP) {
-          if (rx.test(clean)) {
-            const res = await window.pigauNative.openApp(key);
-            if (typeof toast === 'function') toast(res.message);
+  function showReplyMessage(msg, metaText) {
+    if (typeof toast === 'function') toast(msg);
+    let card = document.getElementById('pg-brain-reply-card');
+    if (!card) {
+      const form = document.getElementById('homeCmdForm');
+      if (form && form.parentElement) {
+        card = document.createElement('div');
+        card.id = 'pg-brain-reply-card';
+        card.style.cssText = 'margin-top:12px;padding:12px 14px;border-radius:16px;background:#F4F9F8;border:1px solid #C8DDD9;font-size:13px;color:#14353C;';
+        card.innerHTML = `<div style="font-size:11px;font-weight:700;color:#4B6A70;margin-bottom:4px;" id="pg-brain-reply-meta"></div><div id="pg-brain-reply-text"></div>`;
+        form.parentElement.appendChild(card);
+      }
+    }
+    if (card) {
+      card.style.display = 'block';
+      const body = document.getElementById('pg-brain-reply-text');
+      if (body) body.textContent = msg;
+      const meta = document.getElementById('pg-brain-reply-meta');
+      if (meta) meta.textContent = metaText || 'Desktop Native • Allowlist';
+    }
+  }
+
+  async function tryOpenNativeApp(text) {
+    if (!window.pigauNative || !window.pigauNative.isElectron) return false;
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    const hasOpenVerb = /(?:^|\s)(mở|mo|bật|bat|chạy|chay|khởi động|open|launch|start)(?:\s|$)/i.test(clean);
+    if (!hasOpenVerb) return false;
+    for (const [rx, key] of APP_MAP) {
+      if (rx.test(clean)) {
+        const res = await window.pigauNative.openApp(key);
+        showReplyMessage(res.message, res.ok ? 'Desktop Native • Allowlist' : 'Desktop Native');
+        return true;
+      }
+    }
+    return false;
+  }
+
+  document.addEventListener('submit', async (e) => {
+    if (e.target && e.target.id === 'homeCmdForm') {
+      const inp = document.getElementById('homeCmdInput');
+      const val = inp ? inp.value.trim() : '';
+      if (window.pigauNative?.isElectron && val && /(?:^|\s)(mở|mo|bật|bat|chạy|chay|khởi động|open|launch|start)(?:\s|$)/i.test(val)) {
+        for (const [rx] of APP_MAP) {
+          if (rx.test(val)) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (inp) inp.value = '';
+            await tryOpenNativeApp(val);
             return;
           }
         }
       }
-      return origExec(text);
+    }
+  }, true);
+
+  document.addEventListener('keydown', async (e) => {
+    if (e.key === 'Enter' && e.target && e.target.id === 'topSearchInput') {
+      const val = e.target.value.trim();
+      if (window.pigauNative?.isElectron && val && /(?:^|\s)(mở|mo|bật|bat|chạy|chay|khởi động|open|launch|start)(?:\s|$)/i.test(val)) {
+        for (const [rx] of APP_MAP) {
+          if (rx.test(val)) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.target.value = '';
+            await tryOpenNativeApp(val);
+            return;
+          }
+        }
+      }
+    }
+  }, true);
+
+  const prevExec = typeof executeDesktopCommand === 'function' ? executeDesktopCommand : null;
+  if (prevExec) {
+    window.executeDesktopCommand = async function (text) {
+      if (await tryOpenNativeApp(text)) return;
+      return prevExec(text);
     };
+  }
+
+  // ---------- 2. VOICE PICKER PILL (Natural macOS / Windows TTS voices) ----------
+  function initVoicePicker() {
+    if (!('speechSynthesis' in window) || document.getElementById('pg-voice-picker-pill')) return;
+    const sel = document.createElement('select');
+    sel.id = 'pg-voice-picker-pill';
+    sel.title = 'Chọn giọng đọc tự nhiên hơn';
+    const fill = () => {
+      const voices = window.speechSynthesis.getVoices() || [];
+      if (!voices.length) return;
+      const saved = localStorage.getItem('pigau_tts_voice_uri') || '';
+      const sorted = voices.slice().sort((a, b) => {
+        const ae = /enhanced|premium|neural|natural|linh|samantha|ava|zoe/i.test(a.name) ? 0 : 1;
+        const be = /enhanced|premium|neural|natural|linh|samantha|ava|zoe/i.test(b.name) ? 0 : 1;
+        return ae - be || (a.lang || '').localeCompare(b.lang || '');
+      });
+      sel.innerHTML = `<option value="">🎙 Giọng tự động</option>` + sorted.slice(0, 60).map(v =>
+        `<option value="${v.voiceURI.replace(/"/g,'&quot;')}" ${v.voiceURI === saved ? 'selected' : ''}>${v.name} (${v.lang})</option>`
+      ).join('');
+    };
+    sel.onchange = () => {
+      localStorage.setItem('pigau_tts_voice_uri', sel.value);
+      if (typeof toast === 'function') toast(sel.value ? 'Đã đổi giọng đọc!' : 'Đã đặt giọng đọc tự động');
+    };
+    document.body.appendChild(sel);
+    fill();
+    window.speechSynthesis.onvoiceschanged = fill;
+  }
+  setTimeout(initVoicePicker, 600);
+
+  // ---------- 3. REAL ELECTRON MIC (MediaRecorder -> super-responder Gemini STT) ----------
+  if (window.pigauNative && window.pigauNative.isElectron && navigator.mediaDevices && window.MediaRecorder) {
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let activeStream = null;
+    let recTimer = null;
+    let recSec = 0;
+    let isRecording = false;
+    let silenceCtx = null;
+    let silenceRaf = null;
+
+    const pill = document.getElementById('pg-electron-rec-pill');
+    const lbl = document.getElementById('pg-electron-rec-label');
+    const stopBtn = document.getElementById('pg-electron-rec-stop');
+
+    function setMicBtnActive(on) {
+      const btn = document.getElementById('homeMicBtn');
+      if (btn) btn.style.background = on ? '#ef4444' : '';
+    }
+
+    function stopRecording() {
+      if (!isRecording) return;
+      isRecording = false;
+      clearInterval(recTimer);
+      if (silenceRaf) cancelAnimationFrame(silenceRaf);
+      if (silenceCtx) { try { silenceCtx.close(); } catch (_) {} silenceCtx = null; }
+      setMicBtnActive(false);
+      if (lbl) lbl.textContent = 'Đang chuyển giọng nói...';
+      try { if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); } catch (_) {}
+    }
+
+    if (stopBtn) stopBtn.onclick = stopRecording;
+
+    async function getAccessToken() {
+      try {
+        if (window.supabase?.createClient) {
+          const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+          const { data } = await sb.auth.getSession();
+          return data?.session?.access_token || '';
+        }
+      } catch (_) {}
+      return '';
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onloadend = () => resolve(String(r.result || '').split(',')[1] || '');
+        r.onerror = reject;
+        r.readAsDataURL(blob);
+      });
+    }
+
+    async function transcribeAndRun(blob) {
+      try {
+        const token = await getAccessToken();
+        if (!token) {
+          showReplyMessage('Bạn cần đăng nhập PiGau Cloud (góc dưới phải) để dùng nhận giọng nói.', 'Mic STT');
+          return;
+        }
+        const audioBase64 = await blobToBase64(blob);
+        const langPill = document.getElementById('pg-voice-lang-pill');
+        const locale = langPill ? langPill.value : 'auto';
+        const res = await fetch(EDGE_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+            'apikey': SUPABASE_PUBLISHABLE_KEY,
+          },
+          body: JSON.stringify({
+            mode: 'transcribe',
+            audioBase64,
+            audioMime: blob.type || 'audio/webm',
+            locale,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showReplyMessage('Lỗi nhận giọng nói: ' + (data.error || res.status) + '. Hãy kiểm tra bạn đã dán bản super-responder v2 trên Supabase chưa.', 'Mic STT');
+          return;
+        }
+        const transcript = String(data.transcript || '').trim();
+        if (!transcript) {
+          showReplyMessage('Không nghe rõ lời nói. Bạn thử nói gần micro hơn nhé.', 'Mic STT');
+          return;
+        }
+        const inp = document.getElementById('homeCmdInput');
+        if (inp) inp.value = transcript;
+        if (await tryOpenNativeApp(transcript)) {
+          if (inp) inp.value = '';
+          return;
+        }
+        if (typeof window.executeDesktopCommand === 'function') {
+          window.executeDesktopCommand(transcript);
+          if (inp) inp.value = '';
+        }
+      } catch (err) {
+        showReplyMessage('Lỗi micro: ' + (err.message || String(err)), 'Mic STT');
+      } finally {
+        if (pill) pill.classList.remove('show');
+      }
+    }
+
+    async function startRecording() {
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+        mediaRecorder = mime ? new MediaRecorder(activeStream, { mimeType: mime }) : new MediaRecorder(activeStream);
+        mediaRecorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) audioChunks.push(ev.data); };
+        mediaRecorder.onstop = () => {
+          const finalBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+          if (activeStream) { activeStream.getTracks().forEach(t => t.stop()); activeStream = null; }
+          if (finalBlob.size < 400) {
+            if (pill) pill.classList.remove('show');
+            return;
+          }
+          transcribeAndRun(finalBlob);
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        recSec = 0;
+        setMicBtnActive(true);
+        if (pill) pill.classList.add('show');
+        if (lbl) lbl.textContent = 'Đang nghe... 0:00';
+        recTimer = setInterval(() => {
+          recSec++;
+          const m = Math.floor(recSec / 60);
+          const s = String(recSec % 60).padStart(2, '0');
+          if (lbl && isRecording) lbl.textContent = `Đang nghe... ${m}:${s}`;
+          if (recSec >= 20) stopRecording();
+        }, 1000);
+
+        try {
+          silenceCtx = new (window.AudioContext || window.webkitAudioContext)();
+          const src = silenceCtx.createMediaStreamSource(activeStream);
+          const analyser = silenceCtx.createAnalyser();
+          analyser.fftSize = 512;
+          src.connect(analyser);
+          const dataArr = new Uint8Array(analyser.frequencyBinCount);
+          let spokeOnce = false;
+          let silentStart = 0;
+          const check = () => {
+            if (!isRecording) return;
+            analyser.getByteFrequencyData(dataArr);
+            let sum = 0;
+            for (let i = 0; i < dataArr.length; i++) sum += dataArr[i];
+            const avg = sum / dataArr.length;
+            if (avg > 14) { spokeOnce = true; silentStart = 0; }
+            else if (spokeOnce) {
+              if (!silentStart) silentStart = Date.now();
+              else if (Date.now() - silentStart > 1800) { stopRecording(); return; }
+            }
+            silenceRaf = requestAnimationFrame(check);
+          };
+          silenceRaf = requestAnimationFrame(check);
+        } catch (_) {}
+      } catch (err) {
+        showReplyMessage('Không bật được micro trên máy: ' + (err.message || String(err)), 'Mic STT');
+      }
+    }
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest && e.target.closest('#homeMicBtn');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (isRecording) stopRecording();
+      else startRecording();
+    }, true);
   }
 })();
 </script>
