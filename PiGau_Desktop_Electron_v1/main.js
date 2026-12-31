@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, globalShortcut, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, systemPreferences, shell } = require('electron');
 const { execFile, spawn } = require('child_process');
 const path = require('path');
 
@@ -15,6 +15,21 @@ const MAC_APPS = {
   notes: 'Notes',
   calculator: 'Calculator',
   finder: 'Finder',
+  zalo: 'Zalo',
+  telegram: 'Telegram',
+  zoom: 'zoom.us',
+  slack: 'Slack',
+  discord: 'Discord',
+  notion: 'Notion',
+  spotify: 'Spotify',
+  music: 'Music',
+  photos: 'Photos',
+  mail: 'Mail',
+  calendar: 'Calendar',
+  preview: 'Preview',
+  textedit: 'TextEdit',
+  vscode: 'Visual Studio Code',
+  settings: 'System Settings',
 };
 
 const WIN_APPS = {
@@ -27,6 +42,11 @@ const WIN_APPS = {
   calculator: 'calc.exe',
   explorer: 'explorer.exe',
   finder: 'explorer.exe',
+  chrome: 'chrome.exe',
+  zalo: 'Zalo.exe',
+  telegram: 'Telegram.exe',
+  zoom: 'Zoom.exe',
+  spotify: 'Spotify.exe',
 };
 
 function createWindow() {
@@ -46,6 +66,21 @@ function createWindow() {
     },
   });
 
+  // Open external AI/OAuth login links in the user's real default browser (Safari/Chrome)
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (/^https?:\/\//i.test(url)) {
+      event.preventDefault();
+      shell.openExternal(url);
+    }
+  });
+
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   mainWindow.on('closed', () => { mainWindow = null; });
 }
@@ -57,7 +92,6 @@ app.whenReady().then(async () => {
 
   createWindow();
 
-  // Global hotkey to summon PiGau instantly from anywhere
   globalShortcut.register('CommandOrControl+Shift+G', () => {
     if (!mainWindow) createWindow();
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -76,6 +110,14 @@ app.on('will-quit', () => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
+});
+
+ipcMain.handle('pigau:openExternal', async (_event, url) => {
+  if (/^https?:\/\//i.test(String(url || ''))) {
+    await shell.openExternal(String(url));
+    return { ok: true };
+  }
+  return { ok: false };
 });
 
 // Safe native app launcher IPC with explicit user confirmation
