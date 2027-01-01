@@ -1,7 +1,7 @@
 {
-  "name": "pigau-universal-ai-hub",
-  "version": "1.0.0",
-  "description": "PiGau Universal AI Hub — Native Desktop App (macOS .dmg & Windows .exe)",
+  "name": "pigau-desktop",
+  "version": "1.1.0",
+  "description": "PiGau Desktop Clean v2 — Embedded Local AI Sessions (No API Key) + Native Mac/Win Actions",
   "main": "main.js",
   "author": "PiGau Hub <support@pigau.app>",
   "license": "MIT",
@@ -15,31 +15,44 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "app.pigau.hub",
-    "productName": "PiGau Hub",
+    "appId": "app.pigau.desktop.clean",
+    "productName": "PiGau Desktop",
     "directories": {
       "output": "dist"
     },
     "files": [
       "main.js",
       "preload.js",
-      "renderer/**/*",
+      "index.html",
       "assets/**/*"
     ],
     "mac": {
       "category": "public.app-category.productivity",
       "icon": "assets/icon.png",
       "target": [
-        { "target": "dmg", "arch": ["arm64", "x64"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ],
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "PiGau cần quyền micro để nghe lệnh giọng nói của bạn."
+        "NSMicrophoneUsageDescription": "PiGau cần quyền micro để nghe lệnh của bạn.",
+        "NSAppleEventsUsageDescription": "PiGau cần quyền tự động hóa để điều khiển Notes, Mail, Word, Excel, Finder, Blender và SketchUp.",
+        "NSScreenCaptureDescription": "PiGau cần quyền ghi màn hình để chụp và kiểm tra giao diện theo lệnh của bạn."
       }
     },
     "win": {
       "icon": "assets/icon.png",
       "target": [
-        { "target": "nsis", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
