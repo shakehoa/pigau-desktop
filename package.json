@@ -1,0 +1,63 @@
+{
+  "name": "pigau-desktop",
+  "version": "1.0.0",
+  "description": "PiGau Desktop — Clean Native macOS/Windows Action Agent (Zero Fake Data, Zero API Cost)",
+  "main": "main.js",
+  "author": "PiGau Hub <support@pigau.app>",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac dmg",
+    "dist:win": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.pigau.desktop.clean",
+    "productName": "PiGau Desktop",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "assets/**/*"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "PiGau cần quyền micro để nghe lệnh của bạn.",
+        "NSAppleEventsUsageDescription": "PiGau cần quyền tự động hóa để điều khiển Notes, Mail, Word, Excel, Finder, Blender và SketchUp.",
+        "NSScreenCaptureDescription": "PiGau cần quyền ghi màn hình để chụp và kiểm tra giao diện theo lệnh của bạn."
+      }
+    },
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
