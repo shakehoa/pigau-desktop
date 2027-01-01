@@ -2939,7 +2939,7 @@ render();
 </script>
 
 
-<!-- PiGau v8: Guaranteed Auto-Send Voice + Custom Wake Word ("Hey Pi Gấu" / "Hey PiGau") -->
+<!-- PiGau v8: Guaranteed Auto-Send Voice + Custom Wake Word ("Hey Pi" / "Hey Pi") -->
 <style>
   #pg-wake-pill {
     position: fixed;
@@ -3064,7 +3064,7 @@ render();
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
         wakeActive = false;
         updateWakePill();
-        if (typeof toast === 'function') toast('Hãy cho phép Microphone để bật "Hey Pi Gấu".');
+        if (typeof toast === 'function') toast('Hãy cho phép Microphone để bật "Hey Pi".');
       }
     };
 
@@ -3087,7 +3087,7 @@ render();
     const p = document.getElementById('pg-wake-pill');
     if (!p) return;
     p.classList.toggle('on', wakeActive);
-    p.textContent = wakeActive ? '👂 "Hey Pi Gấu" BẬT' : '🎙️ "Hey Pi Gấu" TẮT';
+    p.textContent = wakeActive ? '👂 "Hey Pi" BẬT' : '🎙️ "Hey Pi" TẮT';
   }
 
   function mountWakePill() {
@@ -3095,15 +3095,15 @@ render();
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'pg-wake-pill';
-    btn.title = 'Bật nghe nền câu đánh thức "Hey Pi Gấu" / "Hey PiGau"';
+    btn.title = 'Bật nghe nền câu đánh thức "Hey Pi" / "Hey Pi"';
     btn.addEventListener('click', () => {
       if (wakeActive) {
         stopWakeLoop();
-        if (typeof toast === 'function') toast('Đã tắt nghe câu đánh thức "Hey Pi Gấu".');
+        if (typeof toast === 'function') toast('Đã tắt nghe câu đánh thức "Hey Pi".');
       } else {
         wakeActive = true;
         startWakeLoop();
-        if (typeof toast === 'function') toast('Đã bật! Hãy nói: "Hey Pi Gấu, tối nay ăn gì?"');
+        if (typeof toast === 'function') toast('Đã bật! Hãy nói: "Hey Pi, tối nay ăn gì?"');
       }
       updateWakePill();
     });
@@ -3754,6 +3754,262 @@ render();
       if (isRecording) stopRecording();
       else startRecording();
     }, true);
+  }
+})();
+</script>
+
+<!-- PiGau v10: Real AI Provider Login Launcher (Level B honest) + Mobile Clean Pills + Smart Chat Routing -->
+<script>
+(function () {
+  const PROVIDER_URLS = {
+    chatgpt: 'https://chatgpt.com',
+    openai: 'https://chatgpt.com',
+    claude: 'https://claude.ai',
+    anthropic: 'https://claude.ai',
+    gemini: 'https://gemini.google.com',
+    google: 'https://gemini.google.com',
+    copilot: 'https://copilot.microsoft.com',
+    microsoft: 'https://copilot.microsoft.com',
+    perplexity: 'https://www.perplexity.ai',
+    grok: 'https://grok.com',
+    deepseek: 'https://chat.deepseek.com',
+    mistral: 'https://chat.mistral.ai',
+    meta: 'https://www.meta.ai',
+    llama: 'https://www.meta.ai',
+  };
+
+  function getProviderUrl(name) {
+    const low = String(name || '').toLowerCase();
+    for (const [k, u] of Object.entries(PROVIDER_URLS)) {
+      if (low.includes(k)) return u;
+    }
+    return '';
+  }
+
+  // Intercept clicks on any AI toggle/row button that mentions a known AI provider
+  function injectLoginButtons() {
+    document.querySelectorAll('tr, .ai-card, [data-ai-id]').forEach(row => {
+      if (row.querySelector('.pg-open-ai-login')) return;
+      const txt = row.innerText || '';
+      const url = getProviderUrl(txt);
+      if (!url) return;
+      // Only inject inside AI Hub view
+      const h1 = document.querySelector('h1');
+      if (!h1 || !/ai hub/i.test(h1.textContent || '')) return;
+      const btn = document.createElement('a');
+      btn.href = url;
+      btn.target = '_blank';
+      btn.rel = 'noopener noreferrer';
+      btn.className = 'pg-open-ai-login';
+      btn.textContent = 'Mở đăng nhập ↗';
+      btn.style.cssText = 'display:inline-flex;align-items:center;margin-left:6px;padding:4px 9px;border-radius:999px;background:#EAF4F2;color:#155963;border:1px solid #C8DDD9;font-size:11px;font-weight:700;text-decoration:none;white-space:nowrap;';
+      btn.addEventListener('click', (ev) => {
+        if (window.pigauNative && window.pigauNative.isElectron && typeof window.pigauNative.openExternal === 'function') {
+          ev.preventDefault();
+          window.pigauNative.openExternal(url);
+        }
+      });
+      const actionCell = row.querySelector('td:last-child') || row;
+      actionCell.appendChild(btn);
+    });
+  }
+
+  setInterval(injectLoginButtons, 700);
+})();
+</script>
+
+
+<!-- PiGau v11: AI Provider Login Method Picker Sheet (Google / Apple / Email -> Official Provider Page) -->
+<style>
+  #pg-auth-sheet-overlay {
+    position: fixed; inset: 0; z-index: 10060;
+    background: rgba(15, 38, 43, 0.45);
+    backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  #pg-auth-sheet-overlay.open { display: flex; }
+  .pg-auth-card {
+    width: 100%; max-width: 390px;
+    background: #fff; border-radius: 24px; padding: 20px;
+    box-shadow: 0 24px 60px rgba(15,38,43,0.22);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #14353C;
+  }
+  .pg-auth-btn {
+    width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 12px 14px; border-radius: 14px; border: 1px solid #D3E3E0;
+    background: #F8FBFA; color: #14353C; font-size: 14px; font-weight: 700;
+    cursor: pointer; text-decoration: none; margin-top: 9px;
+  }
+  .pg-auth-btn:active { transform: scale(0.98); }
+  .pg-auth-btn.primary { background: #155963; color: #fff; border-color: #155963; }
+</style>
+<div id="pg-auth-sheet-overlay">
+  <div class="pg-auth-card">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+      <div style="font-size:16px;font-weight:800;" id="pg-auth-title">Đăng nhập AI</div>
+      <button type="button" id="pg-auth-close" style="border:none;background:#EEF5F4;color:#14353C;width:30px;height:30px;border-radius:999px;font-size:16px;font-weight:700;cursor:pointer;">×</button>
+    </div>
+    <p style="font-size:12.5px;color:#547075;margin:8px 0 12px;line-height:1.45;">
+      Chọn phương thức bạn muốn dùng. PiGau sẽ mở <b>trang chính chủ của nhà cung cấp</b> và <b>không bao giờ hỏi hay lưu mật khẩu AI</b> của bạn.
+    </p>
+    <div id="pg-auth-methods"></div>
+    <div style="margin-top:12px;font-size:11px;color:#6E8A8F;text-align:center;">
+      Trạng thái trung thực: <b>Cấp B — Mở & đăng nhập riêng</b>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  const overlay = document.getElementById('pg-auth-sheet-overlay');
+  const titleEl = document.getElementById('pg-auth-title');
+  const methodsEl = document.getElementById('pg-auth-methods');
+  const closeBtn = document.getElementById('pg-auth-close');
+  if (closeBtn) closeBtn.onclick = () => overlay.classList.remove('open');
+  if (overlay) overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.classList.remove('open'); });
+
+  function openExternal(url) {
+    if (window.pigauNative && window.pigauNative.isElectron && typeof window.pigauNative.openExternal === 'function') {
+      window.pigauNative.openExternal(url);
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  function detectName(url) {
+    if (url.includes('chatgpt.com')) return 'ChatGPT (OpenAI)';
+    if (url.includes('claude.ai')) return 'Claude (Anthropic)';
+    if (url.includes('gemini.google.com')) return 'Google Gemini';
+    if (url.includes('copilot.microsoft.com')) return 'Microsoft Copilot';
+    if (url.includes('perplexity.ai')) return 'Perplexity';
+    if (url.includes('grok.com')) return 'Grok (xAI)';
+    if (url.includes('deepseek.com')) return 'DeepSeek';
+    if (url.includes('mistral.ai')) return 'Mistral';
+    return 'Nhà cung cấp AI';
+  }
+
+  window.openPiGauProviderAuth = function (url, providerName) {
+    const name = providerName || detectName(url);
+    if (titleEl) titleEl.textContent = 'Đăng nhập ' + name;
+    if (methodsEl) {
+      methodsEl.innerHTML = [
+        { label: 'Tiếp tục với Google', hint: 'Mở trang chính chủ → chọn Google' },
+        { label: 'Tiếp tục với Apple', hint: 'Mở trang chính chủ → chọn Apple' },
+        { label: 'Tiếp tục bằng Email / Mật khẩu', hint: 'Mở trang chính chủ → nhập Email' },
+      ].map((m, idx) =>
+        `<button type="button" data-auth-go="${url}" class="pg-auth-btn ${idx === 0 ? 'primary' : ''}">
+          <span>${m.label}</span>
+        </button>`
+      ).join('');
+      methodsEl.querySelectorAll('[data-auth-go]').forEach(btn => {
+        btn.onclick = () => {
+          overlay.classList.remove('open');
+          openExternal(btn.dataset.authGo);
+        };
+      });
+    }
+    overlay.classList.add('open');
+  };
+
+  // Intercept clicks on any ".pg-open-ai-login" button injected in v10
+  document.addEventListener('click', (e) => {
+    const a = e.target && e.target.closest && e.target.closest('.pg-open-ai-login');
+    if (!a) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.openPiGauProviderAuth(a.href);
+  }, true);
+})();
+</script>
+
+
+
+<!-- PiGau v13 / Electron v5: User-Owned AI Voice Source Switcher (Auto / ChatGPT / Gemini / On-Device) -->
+<style>
+  #pg-voice-source-pill {
+    position: fixed;
+    bottom: 16px;
+    left: 445px;
+    z-index: 9996;
+    max-width: 195px;
+    padding: 7px 10px;
+    border-radius: 999px;
+    border: 1px solid #C8DDD9;
+    background: #EAF4F2;
+    color: #155963;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(20,53,60,0.08);
+  }
+  @media (max-width: 768px) {
+    #pg-voice-source-pill {
+      position: fixed !important;
+      bottom: 118px !important;
+      left: 50% !important;
+      transform: translateX(-50%) !important;
+      max-width: 165px !important;
+      padding: 5px 8px !important;
+      font-size: 10px !important;
+      z-index: 9996 !important;
+    }
+  }
+</style>
+<script>
+(function () {
+  if (document.getElementById('pg-voice-source-pill')) return;
+  const SOURCES = [
+    { id: 'auto', label: '🔊 Giọng: Tự động' },
+    { id: 'openai', label: '🔊 Giọng: ChatGPT (OAuth)' },
+    { id: 'gemini', label: '🔊 Giọng: Gemini (OAuth)' },
+    { id: 'local', label: '🔊 Giọng: Trên máy (Offline)' },
+  ];
+  const saved = localStorage.getItem('pigau_voice_source') || 'auto';
+  const sel = document.createElement('select');
+  sel.id = 'pg-voice-source-pill';
+  sel.title = 'Chọn nguồn giọng nói theo tài khoản AI của bạn (Claude/không hỗ trợ sẽ tự dùng giọng trên máy)';
+  sel.innerHTML = SOURCES.map(s => `<option value="${s.id}" ${s.id === saved ? 'selected' : ''}>${s.label}</option>`).join('');
+  sel.onchange = () => {
+    const val = sel.value;
+    localStorage.setItem('pigau_voice_source', val);
+    if (val === 'openai' || val === 'gemini') {
+      const label = val === 'openai' ? 'ChatGPT (OpenAI)' : 'Google Gemini';
+      const msg = `Đã chọn ưu tiên giọng ${label}. Khi bạn chưa ủy quyền Cấp C (OAuth TTS), PiGau sẽ tạm dùng giọng trên máy miễn phí (không tốn phí API của chủ app).`;
+      if (typeof toast === 'function') toast(msg);
+      // Offer honest provider login sheet if available
+      if (typeof window.openPiGauProviderAuth === 'function') {
+        window.openPiGauProviderAuth(val === 'openai' ? 'https://chatgpt.com' : 'https://gemini.google.com', label);
+      }
+    } else if (val === 'local') {
+      if (typeof toast === 'function') toast('Đã chuyển sang giọng trên máy (Offline / 0 đồng).');
+    } else {
+      if (typeof toast === 'function') toast('Tự động ưu tiên giọng tự nhiên nhất từ AI hỗ trợ (dự phòng: giọng trên máy).');
+    }
+  };
+  document.body.appendChild(sel);
+
+  // Clean, friendly message when founder removes GEMINI_API_KEY from Supabase Secrets
+  const origFetch = window.fetch;
+  if (origFetch && !window.__pgZeroKeyPatched) {
+    window.__pgZeroKeyPatched = true;
+    window.fetch = async function (...args) {
+      const res = await origFetch.apply(this, args);
+      try {
+        const url = String(args[0] || '');
+        if (url.includes('super-responder') && res.status === 503) {
+          const cloned = res.clone();
+          const data = await cloned.json().catch(() => ({}));
+          if (String(data.error || '').includes('Missing AI key')) {
+            return new Response(JSON.stringify({
+              reply: 'Chế độ thử nghiệm không dùng API key của chủ app. Bạn hãy vào AI Hub → bấm "Mở đăng nhập ↗" để dùng tài khoản ChatGPT, Claude, Gemini hoặc Copilot thật của chính mình nhé.',
+              provider: 'pigau_zero_key',
+              model: 'user-owned-mode',
+            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+        }
+      } catch (_) {}
+      return res;
+    };
   }
 })();
 </script>
