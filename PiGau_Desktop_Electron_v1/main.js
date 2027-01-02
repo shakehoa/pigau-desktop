@@ -316,6 +316,7 @@ ipcMain.handle('pigau:runAutomation', async (_event, recipe, payload = {}) => {
     mail_draft: 'Tạo bản nháp email thật trong Apple Mail (không tự gửi)',
     blender_house: 'Tạo script Python dựng khối nhà 3D và mở trong Blender',
     blender_room: 'Tạo script Python dựng phòng/gian triển lãm 3D theo kích thước và mở trong Blender',
+    word_create_doc: 'Tạo file tài liệu tiếng Việt và mở thẳng trong Microsoft Word',
     open_tiktok_folder: 'Mở thư mục PiGau/Cho_dang/TikTok',
   };
 
@@ -373,55 +374,101 @@ ipcMain.handle('pigau:runAutomation', async (_event, recipe, payload = {}) => {
       : { ok: false, message: 'Không tạo được bản nháp Mail: ' + out.message };
   }
 
+  if (r === 'word_create_doc') {
+    const rawTitle = String(payload.title || 'Tai_lieu_PiGau').trim();
+    const safeName = rawTitle.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 48) || 'Tai_lieu_PiGau';
+    const docDir = path.join(baseDir, 'Du_an');
+    try { fs.mkdirSync(docDir, { recursive: true }); } catch (_) {}
+    const docPath = path.join(docDir, `${safeName}_${Date.now().toString().slice(-4)}.doc`);
+    const bodyText = String(payload.content || '').trim();
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const htmlBody = bodyText
+      .split(/\n{2,}/)
+      .map((para) => `<p style="margin:0 0 10pt 0;line-height:1.45;">${esc(para).replace(/\n/g, '<br>')}</p>`)
+      .join('\n');
+    const wordHtml = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="vi">
+<head>
+<meta charset="utf-8">
+<title>${esc(rawTitle)}</title>
+<style>
+  @page { size: A4; margin: 2.2cm; }
+  body { font-family: "Times New Roman", Arial, serif; font-size: 12.5pt; color: #111; }
+  h1 { font-size: 16pt; margin: 0 0 14pt 0; text-align: center; }
+</style>
+</head>
+<body>
+${htmlBody}
+</body>
+</html>`;
+    fs.writeFileSync(docPath, '\uFEFF' + wordHtml, 'utf-8');
+    if (isMac) {
+      execFile('open', ['-a', 'Microsoft Word', docPath], (err) => {
+        if (err) shell.openPath(docPath);
+      });
+      return { ok: true, filePath: docPath, message: `Đã tạo tài liệu và mở thẳng trong Microsoft Word: ${docPath}` };
+    }
+    await shell.openPath(docPath);
+    return { ok: true, filePath: docPath, message: `Đã tạo tài liệu Word tại ${docPath}!` };
+  }
+
   if (r === 'blender_room') {
     const w = Math.max(1, Number(payload.w) || 8);
     const d = Math.max(1, Number(payload.d) || 4);
     const h = Math.max(1, Number(payload.h) || 3);
+    const t = 0.18;
     const pyPath = path.join(baseDir, 'Scripts', `pigau_room_${w}x${d}x${h}.py`);
-    const blenderPy = `# PiGau Auto-Generated 3D Exhibition Room (${w}m x ${d}m x ${h}m)
+    const blenderPy = `# PiGau Crash-Proof 3D Exhibition Room (${w}m x ${d}m x ${h}m) for Blender 4.x/4.5
 import bpy, math
-bpy.ops.wm.read_factory_settings(use_empty=True)
-# Floor
-bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0, 0))
-floor = bpy.context.active_object
-floor.scale = (${w}, ${d}, 1)
-floor.name = "San_Trien_Lam"
-# Room shell (4 walls, open top/front view)
-bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, ${h}/2))
-room = bpy.context.active_object
-room.scale = (${w}, ${d}, ${h})
-room.name = "Khong_Gian_${w}x${d}x${h}m"
-bpy.ops.object.transform_apply(scale=True)
-bpy.ops.object.mode_set(mode='EDIT')
-bpy.ops.mesh.select_all(action='DESELECT')
-bpy.ops.object.mode_set(mode='OBJECT')
-for p in room.data.polygons:
-    if p.normal.z > 0.8 or p.normal.y < -0.8:
-        p.select = True
-bpy.ops.object.mode_set(mode='EDIT')
-bpy.ops.mesh.delete(type='FACE')
-bpy.ops.mesh.select_all(action='SELECT')
-bpy.ops.mesh.flip_normals()
-bpy.ops.object.mode_set(mode='OBJECT')
-mod = room.modifiers.new(name="Solidify", type='SOLIDIFY')
-mod.thickness = 0.15
-# Area light
-bpy.ops.object.light_add(type='AREA', location=(0, 0, ${h} - 0.25))
+
+def make_mat(name, rgba):
+    mat = bpy.data.materials.new(name=name)
+    mat.diffuse_color = rgba
+    return mat
+
+# Remove default objects safely (zero context-sensitive mode_set calls!)
+bpy.ops.object.select_all(action='SELECT')
+bpy.ops.object.delete(use_global=False)
+
+mat_floor = make_mat("San_Xam", (0.78, 0.80, 0.82, 1.0))
+mat_wall = make_mat("Tuong_Trang", (0.95, 0.94, 0.92, 1.0))
+mat_plinth = make_mat("Buc_Trung_Bay", (0.90, 0.88, 0.84, 1.0))
+
+def add_box(name, loc, scale, mat):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = scale
+    if obj.data.materials:
+        obj.data.materials[0] = mat
+    else:
+        obj.data.materials.append(mat)
+    return obj
+
+add_box("San_Trien_Lam", (0, 0, -0.05), (${w}, ${d}, 0.1), mat_floor)
+add_box("Tuong_Sau", (0, ${d}/2 - ${t}/2, ${h}/2), (${w}, ${t}, ${h}), mat_wall)
+add_box("Tuong_Trai", (-${w}/2 + ${t}/2, 0, ${h}/2), (${t}, ${d}, ${h}), mat_wall)
+add_box("Tuong_Phai", (${w}/2 - ${t}/2, 0, ${h}/2), (${t}, ${d}, ${h}), mat_wall)
+add_box("Buc_1", (-${w}*0.22, ${d}*0.12, 0.45), (0.9, 0.9, 0.9), mat_plinth)
+add_box("Buc_2", (${w}*0.22, ${d}*0.12, 0.45), (0.9, 0.9, 0.9), mat_plinth)
+
+bpy.ops.object.light_add(type='AREA', location=(0, 0, ${h} - 0.2))
 light = bpy.context.active_object
-light.data.energy = 800
+light.name = "Den_Trien_Lam"
+light.data.energy = 1200
 light.data.size = min(${w}, ${d}) * 0.6
-light.name = "Den_Chieu_Sang"
-# Camera
-bpy.ops.object.camera_add(location=(0, -(${d}*1.25), ${h}*0.62), rotation=(math.radians(78), 0, 0))
+
+bpy.ops.object.camera_add(location=(0, -(${d}*1.35), ${h}*0.62), rotation=(math.radians(78), 0, 0))
 cam = bpy.context.active_object
 cam.name = "Camera_Chinh"
 bpy.context.scene.camera = cam
-print("PiGau: Da dung phong trien lam ${w}x${d}x${h}m thanh cong!")
+
+print("PiGau: Da dung xong phong trien lam ${w}x${d}x${h}m!")
 `;
     fs.writeFileSync(pyPath, blenderPy, 'utf-8');
     if (isMac) {
       launchBlenderWithScript(pyPath);
-      return { ok: true, message: `Đã tạo script và mở Blender dựng phòng triển lãm ${w}×${d}×${h}m!` };
+      return { ok: true, message: `Đã tạo script và mở Blender dựng phòng triển lãm ${w}×${d}×${h}m (sàn, 3 vách, 2 bục trưng bày, đèn, camera)!` };
     }
     shell.showItemInFolder(pyPath);
     return { ok: true, message: `Đã tạo script dựng phòng triển lãm ${w}×${d}×${h}m tại ${pyPath}!` };
