@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PiGau Universal AI Hub — PiGau Hub • Desktop v16</title>
+  <title>PiGau Universal AI Hub — PiGau Hub • Desktop v17</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1440,7 +1440,7 @@ render();
     if (!pill) return;
     if (currentUser) {
       const shortName = currentUser.email ? currentUser.email.split('@')[0] : 'Cloud';
-      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v16</span>`;
+      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v17</span>`;
     } else {
       pill.innerHTML = `<span class="pg-cloud-dot"></span><span>Đăng nhập Cloud</span>`;
     }
@@ -5114,7 +5114,7 @@ render();
 </style>
 <div id="pg-v15-live-pill">● Đang nghe…</div>
 <div id="pg-v15-toast"></div>
-<script id="pg-v16-desktop-agent-voice">
+<script id="pg-v17-desktop-agent-voice">
 (function () {
   const SB_URL = 'https://nzfdafsapjeqcpkpahcj.supabase.co';
   const SB_KEY = 'sb_publishable_yQrt2Jyd5Akse67uq2H3HA_Wj0kYCfg';
@@ -5190,6 +5190,9 @@ render();
       if (/nhà|house/i.test(low)) return { type: 'auto', recipe: 'blender_house', payload: {} };
       return { type: 'auto', recipe: 'blender_room', payload: { w: 8, d: 4, h: 3 } };
     }
+    if (/\b(word|docx)\b/i.test(low) && /(viết|soạn|tạo|làm|chuẩn\s*bị|đơn|báo\s*cáo|thư|hợp\s*đồng)/i.test(low)) {
+      return { type: 'word_ai', prompt: text };
+    }
     if (/(tạo|viết)\s+(ghi\s*chú|note)/i.test(low)) {
       return { type: 'auto', recipe: 'notes_create', payload: { title: 'Ghi chú PiGau', body: text } };
     }
@@ -5209,6 +5212,32 @@ render();
 
   async function executeLocalMatch(match) {
     try {
+      if (match.type === 'word_ai') {
+        showToast('📝 Đang soạn nội dung AI và mở thẳng trong Microsoft Word…', false);
+        const headers = { 'Content-Type': 'application/json', 'apikey': SB_KEY };
+        const tk = getTk();
+        if (tk) headers['Authorization'] = 'Bearer ' + tk;
+        const aiRes = await realFetch(SB_URL + '/functions/v1/super-responder', {
+          method: 'POST', headers,
+          body: JSON.stringify({
+            mode: 'chat',
+            prompt: 'Chỉ xuất đúng nội dung văn bản hoàn chỉnh bằng tiếng Việt để đưa thẳng vào file Microsoft Word (không kèm lời chào đầu hay hướng dẫn copy): ' + match.prompt,
+          }),
+        });
+        const aiJson = await aiRes.json();
+        const docText = String((aiJson && aiJson.reply) || '').trim();
+        if (!docText) {
+          const msg = 'Chưa nhận được nội dung từ AI để tạo file Word.';
+          showToast(msg, true);
+          return { ok: false, message: msg };
+        }
+        const shortTitle = match.prompt.replace(/\s+(trên|trong|bằng|vào)\s+word.*$/i, '').trim().slice(0, 40) || 'Tai_lieu_PiGau';
+        const res = await window.pigauNative.runAutomation('word_create_doc', { title: shortTitle, content: docText });
+        const msg = (res && res.message) || 'Đã mở tài liệu trong Microsoft Word.';
+        showToast(msg, !(res && res.ok));
+        if (window.pgSpeakAoede) window.pgSpeakAoede('Đã soạn xong và mở tài liệu trực tiếp trong Microsoft Word cho bạn rồi nhé.');
+        return res;
+      }
       const res = match.type === 'auto'
         ? await window.pigauNative.runAutomation(match.recipe, match.payload)
         : await window.pigauNative.openApp(match.appKey);
