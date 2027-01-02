@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('pigauNative', {
   captureScreen: () => ipcRenderer.invoke('pigau:captureScreen'),
   runAutomation: (recipe, payload) => ipcRenderer.invoke('pigau:runAutomation', recipe, payload),
   onKillSwitch: (cb) => ipcRenderer.on('pigau:killSwitch', () => cb && cb()),
+  // v18 Workspace Context + Excel/PowerPoint + macOS speech fallback
+  pickFolder: () => ipcRenderer.invoke('pigau:pickFolder'),
+  readFolder: (folderPath) => ipcRenderer.invoke('pigau:readFolder', folderPath),
+  createExcelReport: (payload) => ipcRenderer.invoke('pigau:createExcelReport', payload),
+  createPptxReport: (payload) => ipcRenderer.invoke('pigau:createPptxReport', payload),
+  sayMac: (text) => ipcRenderer.invoke('pigau:sayMac', text),
 });
 
 // Added in v10

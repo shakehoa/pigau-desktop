@@ -512,3 +512,260 @@ print("PiGau: Da dung khoi nha 3D co ban thanh cong!")
 ipcMain.handle('pigau:listAllowedApps', () => {
   return process.platform === 'darwin' ? Object.keys(MAC_APPS) : Object.keys(WIN_APPS);
 });
+
+
+// === v18: Native macOS Speech Fallback (never silent!) ===
+ipcMain.handle('pigau:sayMac', async (_event, text) => {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (!clean) return { ok: false };
+  if (process.platform === 'darwin') {
+    try {
+      execFile('say', ['-v', 'Linh', clean], (err) => {
+        if (err) execFile('say', [clean], () => {});
+      });
+      return { ok: true };
+    } catch (_) {}
+  }
+  return { ok: false };
+});
+
+// === v18: Safe Local Folder Picker & Document Reader (zero cloud upload of raw files!) ===
+const READABLE_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.html', '.htm', '.xml', '.doc', '.docx', '.rtf', '.py', '.js', '.ts']);
+
+function readFileTextLocal(fullPath, ext) {
+  try {
+    if (ext === '.docx' || ext === '.rtf' || ext === '.doc') {
+      if (process.platform === 'darwin') {
+        const { execFileSync } = require('child_process');
+        try {
+          const out = execFileSync('textutil', ['-convert', 'txt', '-stdout', fullPath], { timeout: 5000, maxBuffer: 2 * 1024 * 1024 });
+          return out.toString('utf-8').trim();
+        } catch (_) {}
+      }
+      const raw = fs.readFileSync(fullPath, 'utf-8');
+      return raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    const raw = fs.readFileSync(fullPath, 'utf-8');
+    if (ext === '.html' || ext === '.htm' || ext === '.xml') {
+      return raw.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    return raw.trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+function scanFolderLocal(folderPath) {
+  const entries = fs.readdirSync(folderPath, { withFileTypes: true });
+  const files = [];
+  let combined = '';
+  for (const ent of entries) {
+    if (!ent.isFile() || ent.name.startsWith('.')) continue;
+    const ext = path.extname(ent.name).toLowerCase();
+    if (!READABLE_EXTS.has(ext)) continue;
+    const full = path.join(folderPath, ent.name);
+    let statSize = 0;
+    try { statSize = fs.statSync(full).size; } catch (_) {}
+    if (statSize > 5 * 1024 * 1024) continue;
+    const txt = readFileTextLocal(full, ext).slice(0, 6000);
+    if (!txt) continue;
+    files.push({ name: ent.name, ext, size: statSize, preview: txt.slice(0, 220) });
+    if (combined.length < 22000) {
+      combined += `\n--- FILE: ${ent.name} ---\n${txt}\n`;
+    }
+    if (files.length >= 25) break;
+  }
+  return { files, combinedText: combined.trim() };
+}
+
+ipcMain.handle('pigau:pickFolder', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Chọn thư mục tài liệu cho PiGau đọc',
+    properties: ['openDirectory'],
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
+  const folderPath = res.filePaths[0];
+  try {
+    const scanned = scanFolderLocal(folderPath);
+    return {
+      ok: true,
+      folderPath,
+      folderName: path.basename(folderPath),
+      files: scanned.files,
+      combinedText: scanned.combinedText,
+    };
+  } catch (e) {
+    return { ok: false, message: 'Không đọc được thư mục: ' + e.message };
+  }
+});
+
+ipcMain.handle('pigau:readFolder', async (_event, folderPath) => {
+  try {
+    const scanned = scanFolderLocal(String(folderPath || ''));
+    return {
+      ok: true,
+      folderPath,
+      folderName: path.basename(folderPath),
+      files: scanned.files,
+      combinedText: scanned.combinedText,
+    };
+  } catch (e) {
+    return { ok: false, message: 'Không đọc được thư mục: ' + e.message };
+  }
+});
+
+// === v18: Real Excel Export (UTF-8 BOM .csv -> opens natively in Microsoft Excel!) ===
+ipcMain.handle('pigau:createExcelReport', async (_event, payload = {}) => {
+  const baseDir = ensurePiGauFolders();
+  const outDir = path.join(baseDir, 'Du_an');
+  try { fs.mkdirSync(outDir, { recursive: true }); } catch (_) {}
+  const safeName = String(payload.title || 'Bao_cao_PiGau').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 48) || 'Bao_cao_PiGau';
+  const filePath = path.join(outDir, `${safeName}_${Date.now().toString().slice(-4)}.csv`);
+  const rows = Array.isArray(payload.rows) ? payload.rows : [];
+  const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = rows.length
+    ? rows.map(r => (Array.isArray(r) ? r.map(csvEsc).join(',') : csvEsc(r)))
+    : [csvEsc('Mục') + ',' + csvEsc('Nội dung'), ...String(payload.content || '').split(/\n+/).filter(Boolean).map((ln, i) => `${csvEsc(i + 1)},${csvEsc(ln)}`)];
+  fs.writeFileSync(filePath, '\uFEFF' + lines.join('\r\n'), 'utf-8');
+  if (process.platform === 'darwin') {
+    execFile('open', ['-a', 'Microsoft Excel', filePath], (err) => {
+      if (err) shell.openPath(filePath);
+    });
+  } else {
+    await shell.openPath(filePath);
+  }
+  return { ok: true, filePath, message: `Đã tạo bảng báo cáo Excel và mở trực tiếp: ${filePath}` };
+});
+
+// === v18: Real Zero-Dependency PowerPoint Export (.pptx OOXML zipped via system zip!) ===
+function xmlEsc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function makeSlideXml(title, bullets) {
+  const bXml = (bullets || []).slice(0, 6).map(b =>
+    `<a:p><a:pPr lvl="0"/><a:r><a:rPr lang="vi-VN" sz="1800" dirty="0"><a:solidFill><a:srgbClr val="1E293B"/></a:solidFill><a:latin typeface="Arial"/></a:rPr><a:t>• ${xmlEsc(b)}</a:t></a:r></a:p>`
+  ).join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:bg><p:bgPr><a:solidFill><a:srgbClr val="F4F9F8"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="609600" y="457200"/><a:ext cx="7924800" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+        <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="vi-VN" sz="2800" b="1" dirty="0"><a:solidFill><a:srgbClr val="155963"/></a:solidFill><a:latin typeface="Arial"/></a:rPr><a:t>${xmlEsc(title)}</a:t></a:r></a:p></p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="3" name="Body"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="609600" y="1524000"/><a:ext cx="7924800" cy="4572000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
+        <p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${bXml || '<a:p><a:r><a:t></a:t></a:r></a:p>'}</p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+</p:sld>`;
+}
+
+ipcMain.handle('pigau:createPptxReport', async (_event, payload = {}) => {
+  const baseDir = ensurePiGauFolders();
+  const outDir = path.join(baseDir, 'Du_an');
+  try { fs.mkdirSync(outDir, { recursive: true }); } catch (_) {}
+  const safeName = String(payload.title || 'Slide_PiGau').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 48) || 'Slide_PiGau';
+  const pptxPath = path.join(outDir, `${safeName}_${Date.now().toString().slice(-4)}.pptx`);
+  const slides = Array.isArray(payload.slides) && payload.slides.length
+    ? payload.slides
+    : [{ title: payload.title || 'Báo cáo tổng hợp PiGau', bullets: String(payload.content || '').split(/\n+/).filter(Boolean).slice(0, 6) }];
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pigau-pptx-'));
+  try {
+    const mk = (p) => fs.mkdirSync(path.join(tmpDir, p), { recursive: true });
+    mk('_rels'); mk('ppt'); mk('ppt/_rels'); mk('ppt/slides'); mk('ppt/slides/_rels');
+    mk('ppt/slideLayouts'); mk('ppt/slideLayouts/_rels'); mk('ppt/slideMasters'); mk('ppt/slideMasters/_rels');
+
+    const sOverrides = slides.map((_, i) => `<Override PartName="/ppt/slides/slide${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`).join('');
+    fs.writeFileSync(path.join(tmpDir, '[Content_Types].xml'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+  <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
+  <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
+  ${sOverrides}
+</Types>`);
+
+    fs.writeFileSync(path.join(tmpDir, '_rels/.rels'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
+</Relationships>`);
+
+    const sIds = slides.map((_, i) => `<p:sldId id="${256+i}" r:id="rId${i+2}"/>`).join('');
+    const sRels = slides.map((_, i) => `<Relationship Id="rId${i+2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${i+1}.xml"/>`).join('');
+
+    fs.writeFileSync(path.join(tmpDir, 'ppt/presentation.xml'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>
+  <p:sldIdLst>${sIds}</p:sldIdLst>
+  <p:sldSz cx="9144000" cy="6858000" type="screen4x3"/>
+  <p:notesSz cx="6858000" cy="9144000"/>
+</p:presentation>`);
+
+    fs.writeFileSync(path.join(tmpDir, 'ppt/_rels/presentation.xml.rels'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>
+  ${sRels}
+</Relationships>`);
+
+    fs.writeFileSync(path.join(tmpDir, 'ppt/slideMasters/slideMaster1.xml'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld>
+  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+  <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>
+</p:sldMaster>`);
+
+    fs.writeFileSync(path.join(tmpDir, 'ppt/slideMasters/_rels/slideMaster1.xml.rels'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+</Relationships>`);
+
+    fs.writeFileSync(path.join(tmpDir, 'ppt/slideLayouts/slideLayout1.xml'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="blank">
+  <p:cSld name="Blank"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld>
+  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+</p:sldLayout>`);
+
+    fs.writeFileSync(path.join(tmpDir, 'ppt/slideLayouts/_rels/slideLayout1.xml.rels'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>
+</Relationships>`);
+
+    slides.forEach((sl, i) => {
+      fs.writeFileSync(path.join(tmpDir, `ppt/slides/slide${i+1}.xml`), makeSlideXml(sl.title, sl.bullets));
+      fs.writeFileSync(path.join(tmpDir, `ppt/slides/_rels/slide${i+1}.xml.rels`), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+</Relationships>`);
+    });
+
+    const { execFileSync } = require('child_process');
+    if (process.platform === 'win32') {
+      execFileSync('powershell.exe', ['-NoProfile', '-Command', `Compress-Archive -Path '${tmpDir}\\*' -DestinationPath '${pptxPath}' -Force`], { timeout: 10000 });
+    } else {
+      execFileSync('zip', ['-rq', pptxPath, '.'], { cwd: tmpDir, timeout: 10000 });
+    }
+    if (process.platform === 'darwin') {
+      execFile('open', ['-a', 'Microsoft PowerPoint', pptxPath], (err) => {
+        if (err) shell.openPath(pptxPath);
+      });
+    } else {
+      await shell.openPath(pptxPath);
+    }
+    return { ok: true, filePath: pptxPath, message: `Đã tạo báo cáo PowerPoint (${slides.length} slide) và mở thẳng: ${pptxPath}` };
+  } catch (e) {
+    return { ok: false, message: 'Lỗi tạo PowerPoint: ' + e.message };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
+  }
+});
