@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PiGau Universal AI Hub — Desktop v9 Hands-Free Auto-Speak</title>
+  <title>PiGau Universal AI Hub — PiGau Hub • Desktop v14</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1440,7 +1440,7 @@ render();
     if (!pill) return;
     if (currentUser) {
       const shortName = currentUser.email ? currentUser.email.split('@')[0] : 'Cloud';
-      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v11</span>`;
+      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v14</span>`;
     } else {
       pill.innerHTML = `<span class="pg-cloud-dot"></span><span>Đăng nhập Cloud</span>`;
     }
@@ -5046,8 +5046,14 @@ render();
 </script>
 
 
-<style id="pg-v13-css">
-  #pg-v13-live-pill {
+
+
+
+
+
+
+<style id="pg-v14-css">
+  #pg-v14-live-pill {
     position: fixed;
     left: 50%;
     transform: translateX(-50%);
@@ -5066,16 +5072,16 @@ render();
     cursor: pointer;
     white-space: nowrap;
   }
-  #pg-v13-live-pill.on { display: inline-flex; }
-  #pg-v13-live-pill.rec { background: #dc2626; }
-  #pg-v13-live-pill.think { background: #1F6F78; }
-  #pg-v13-live-pill.speak { background: #1DB584; }
-  #pg-v13-toast {
+  #pg-v14-live-pill.on { display: inline-flex; }
+  #pg-v14-live-pill.rec { background: #dc2626; }
+  #pg-v14-live-pill.think { background: #1F6F78; }
+  #pg-v14-live-pill.speak { background: #1DB584; }
+  #pg-v14-toast {
     position: fixed;
     right: 18px;
     bottom: 112px;
     z-index: 9998;
-    max-width: 380px;
+    max-width: 400px;
     background: #fff;
     color: #123b42;
     border: 1px solid rgba(21,89,99,0.22);
@@ -5087,18 +5093,18 @@ render();
     box-shadow: 0 12px 32px rgba(15,23,42,0.16);
     display: none;
   }
-  #pg-v13-toast.on { display: block; }
-  #pg-v13-toast.err { border-left-color: #dc2626; }
+  #pg-v14-toast.on { display: block; }
+  #pg-v14-toast.err { border-left-color: #dc2626; }
 </style>
-<div id="pg-v13-live-pill">● Đang nghe…</div>
-<div id="pg-v13-toast"></div>
-<script id="pg-v13-desktop-agent-voice">
+<div id="pg-v14-live-pill">● Đang nghe…</div>
+<div id="pg-v14-toast"></div>
+<script id="pg-v14-desktop-agent-voice">
 (function () {
   const SB_URL = 'https://nzfdafsapjeqcpkpahcj.supabase.co';
   const SB_KEY = 'sb_publishable_yQrt2Jyd5Akse67uq2H3HA_Wj0kYCfg';
   const realFetch = window.fetch.bind(window);
-  const pill = document.getElementById('pg-v13-live-pill');
-  const toast = document.getElementById('pg-v13-toast');
+  const pill = document.getElementById('pg-v14-live-pill');
+  const toast = document.getElementById('pg-v14-toast');
 
   function getTk() {
     try {
@@ -5122,10 +5128,10 @@ render();
     toast.textContent = msg;
     toast.className = 'on' + (isErr ? ' err' : '');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toast.className = ''; }, 7000);
+    toastTimer = setTimeout(() => { toast.className = ''; }, 8000);
   }
 
-  // --- 1. REAL Local Command Router (intercepts app/Blender/Notes/Mail BEFORE text AI!) ---
+  // --- 1. SYNCHRONOUS Local Desktop Command Matcher (stops click/Enter BEFORE await!) ---
   const APP_PATTERNS = [
     ['blender', /\bblender\b/i],
     ['sketchup', /\bsketchup\b/i],
@@ -5153,112 +5159,91 @@ render();
     ['settings', /\b(settings|cài\s*đặt\s*hệ\s*thống)\b/i],
   ];
 
-  async function tryLocalDesktopCommand(rawText) {
+  function matchLocalCommand(rawText) {
     const text = String(rawText || '').trim();
-    if (!text || !window.pigauNative || !window.pigauNative.isElectron) return false;
+    if (!text || !window.pigauNative || !window.pigauNative.isElectron) return null;
     const low = text.toLowerCase();
 
-    // A) Blender 3D exhibition room / house
-    if (/blender/i.test(low) && /(dựng|tạo|vẽ|phòng|gian|triển\s*lãm|nhà|khối|3d)/i.test(low)) {
+    // A) Blender 3D exhibition room / house (matches even without the word "mở")
+    if (/blender/i.test(low) && /(dựng|tạo|vẽ|phòng|gian|triển\s*lãm|nhà|khối|3d|kích\s*thước)/i.test(low)) {
       const dm = text.match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
-      if (dm) {
-        const res = await window.pigauNative.runAutomation('blender_room', { w: Number(dm[1]), d: Number(dm[2]), h: Number(dm[3]) });
-        const msg = (res && res.message) || 'Đã gửi lệnh Blender.';
-        showToast(msg, !(res && res.ok));
-        if (window.pgSpeakAoede) window.pgSpeakAoede(msg);
-        return true;
-      }
-      if (/nhà|house/i.test(low)) {
-        const res = await window.pigauNative.runAutomation('blender_house', {});
-        const msg = (res && res.message) || 'Đã gửi lệnh dựng nhà 3D.';
-        showToast(msg, !(res && res.ok));
-        if (window.pgSpeakAoede) window.pgSpeakAoede(msg);
-        return true;
-      }
-      const res = await window.pigauNative.runAutomation('blender_room', { w: 8, d: 4, h: 3 });
-      const msg = (res && res.message) || 'Đã mở Blender.';
-      showToast(msg, !(res && res.ok));
-      if (window.pgSpeakAoede) window.pgSpeakAoede(msg);
-      return true;
+      if (dm) return { type: 'auto', recipe: 'blender_room', payload: { w: Number(dm[1]), d: Number(dm[2]), h: Number(dm[3]) } };
+      if (/nhà|house/i.test(low)) return { type: 'auto', recipe: 'blender_house', payload: {} };
+      return { type: 'auto', recipe: 'blender_room', payload: { w: 8, d: 4, h: 3 } };
     }
-
-    // B) Apple Notes creation
+    // B) Apple Notes
     if (/(tạo|viết)\s+(ghi\s*chú|note)/i.test(low)) {
-      const res = await window.pigauNative.runAutomation('notes_create', { title: 'Ghi chú PiGau', body: text });
-      const msg = (res && res.message) || 'Đã tạo ghi chú.';
-      showToast(msg, !(res && res.ok));
-      if (window.pgSpeakAoede) window.pgSpeakAoede(msg);
-      return true;
+      return { type: 'auto', recipe: 'notes_create', payload: { title: 'Ghi chú PiGau', body: text } };
     }
-
     // C) Apple Mail draft
     if (/(soạn|tạo\s+nháp|viết\s+nháp)\s*(mail|email)/i.test(low)) {
-      const res = await window.pigauNative.runAutomation('mail_draft', { subject: 'Bản nháp từ PiGau Hub', content: text });
-      const msg = (res && res.message) || 'Đã mở bản nháp Mail.';
-      showToast(msg, !(res && res.ok));
-      if (window.pgSpeakAoede) window.pgSpeakAoede(msg);
-      return true;
+      return { type: 'auto', recipe: 'mail_draft', payload: { subject: 'Bản nháp từ PiGau Hub', content: text } };
     }
-
     // D) TikTok folder
     if (/thư\s*mục\s*tiktok/i.test(low)) {
-      const res = await window.pigauNative.runAutomation('open_tiktok_folder', {});
-      const msg = (res && res.message) || 'Đã mở thư mục TikTok.';
-      showToast(msg, !(res && res.ok));
-      if (window.pgSpeakAoede) window.pgSpeakAoede(msg);
-      return true;
+      return { type: 'auto', recipe: 'open_tiktok_folder', payload: {} };
     }
-
-    // E) Direct app launch ("mở Blender", "bật Excel", "mở Zalo"...)
+    // E) Direct app launch
     if (/\b(mở|bật|khởi\s*động|chạy|open|launch)\b/i.test(low)) {
       for (const [key, rx] of APP_PATTERNS) {
-        if (rx.test(low)) {
-          const res = await window.pigauNative.openApp(key);
-          const msg = (res && res.message) || `Đã gửi lệnh mở ${key}.`;
-          showToast(msg, !(res && res.ok));
-          if (window.pgSpeakAoede) window.pgSpeakAoede(msg);
-          return true;
-        }
+        if (rx.test(low)) return { type: 'app', appKey: key };
       }
     }
-    return false;
+    return null;
   }
 
-  // Intercept text-input submission (Enter key or clicking "Chạy kiểm quyền" / Send button)
+  async function executeLocalMatch(match) {
+    try {
+      const res = match.type === 'auto'
+        ? await window.pigauNative.runAutomation(match.recipe, match.payload)
+        : await window.pigauNative.openApp(match.appKey);
+      const msg = (res && res.message) || 'Đã thực thi lệnh trên máy tính.';
+      showToast(msg, !(res && res.ok));
+      if (window.pgSpeakAoede) window.pgSpeakAoede(msg);
+      return res;
+    } catch (err) {
+      const msg = 'Lỗi thực thi: ' + (err.message || err);
+      showToast(msg, true);
+      return { ok: false, message: msg };
+    }
+  }
+
   function getCommandInput() {
     return document.querySelector('#cmdInput, #chatInput, input[placeholder*="Nhập yêu cầu"], input[placeholder*="lệnh"], textarea');
   }
-  document.addEventListener('click', async (e) => {
+
+  // SYNCHRONOUS preventDefault + stopImmediatePropagation BEFORE async call!
+  document.addEventListener('click', (e) => {
     const btn = e.target.closest('#sendBtn, #runBtn, button');
     if (!btn) return;
     const label = (btn.textContent || '').trim();
     if (!/(Chạy kiểm quyền|Gửi|Send)/i.test(label) && btn.id !== 'sendBtn') return;
     const inp = getCommandInput();
     const val = inp ? String(inp.value || '').trim() : '';
-    if (!val) return;
-    const handled = await tryLocalDesktopCommand(val);
-    if (handled) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (inp) inp.value = '';
-    }
+    const match = matchLocalCommand(val);
+    if (!match) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (inp) inp.value = '';
+    showToast('⚡ Đang chạy lệnh trực tiếp trên macOS…', false);
+    executeLocalMatch(match);
   }, true);
 
-  document.addEventListener('keydown', async (e) => {
+  document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.shiftKey) return;
     const inp = e.target.closest('input, textarea');
     if (!inp) return;
     const val = String(inp.value || '').trim();
-    if (!val) return;
-    const handled = await tryLocalDesktopCommand(val);
-    if (handled) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      inp.value = '';
-    }
+    const match = matchLocalCommand(val);
+    if (!match) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    inp.value = '';
+    showToast('⚡ Đang chạy lệnh trực tiếp trên macOS…', false);
+    executeLocalMatch(match);
   }, true);
 
-  // --- 2. REAL Electron Voice Recognition (MediaRecorder -> super-responder transcribe!) ---
+  // --- 2. REAL Electron Voice Recognition (MediaRecorder -> super-responder transcribe) ---
   let handsFree = false, busyTurn = false, stream = null, actx = null, rec = null, chunks = [], rafId = null;
   let heardSpeech = false, lastLoudAt = 0;
 
@@ -5281,26 +5266,24 @@ render();
   function submitOrRun(text) {
     const clean = String(text || '').trim();
     if (!clean) return;
-    if (/^(dừng lại|tạm dừng|tắt mic|stop)$/i.test(clean)) {
-      stopVoice();
-      return;
-    }
-    tryLocalDesktopCommand(clean).then((handled) => {
-      if (handled) {
+    if (/^(dừng lại|tạm dừng|tắt mic|stop)$/i.test(clean)) { stopVoice(); return; }
+    const match = matchLocalCommand(clean);
+    if (match) {
+      executeLocalMatch(match).finally(() => {
         busyTurn = false;
         if (handsFree) setTimeout(() => { if (handsFree && !busyTurn) listenTurn(); }, 900);
-        return;
-      }
-      const inp = getCommandInput();
-      if (inp) {
-        inp.value = clean;
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-        const btn = Array.from(document.querySelectorAll('button')).find(b => /Chạy kiểm quyền/i.test(b.textContent || ''));
-        if (btn) btn.click();
-        else inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      }
-      setTimeout(() => { busyTurn = false; if (handsFree) listenTurn(); }, 6500);
-    });
+      });
+      return;
+    }
+    const inp = getCommandInput();
+    if (inp) {
+      inp.value = clean;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      const btn = Array.from(document.querySelectorAll('button')).find(b => /Chạy kiểm quyền/i.test(b.textContent || ''));
+      if (btn) btn.click();
+      else inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    }
+    setTimeout(() => { busyTurn = false; if (handsFree) listenTurn(); }, 7000);
   }
 
   async function listenTurn() {
@@ -5341,7 +5324,8 @@ render();
           const tr = String((j && (j.transcript || j.text)) || '').trim();
           if (!tr) {
             busyTurn = false;
-            if (handsFree) setTimeout(() => { if (handsFree && !busyTurn) listenTurn(); }, 300);
+            showToast('Không nghe rõ — bạn thử nói gần mic hơn một chút nhé.', true);
+            if (handsFree) setTimeout(() => { if (handsFree && !busyTurn) listenTurn(); }, 400);
             return;
           }
           showToast('🎙 Bạn nói: ' + tr, false);
@@ -5370,8 +5354,8 @@ render();
           for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
           const rms = Math.sqrt(sum / buf.length);
           const now = Date.now();
-          if (rms > 0.03) { heardSpeech = true; lastLoudAt = now; }
-          if ((heardSpeech && now - lastLoudAt > 1200) || (now - startTs > 14000)) {
+          if (rms > 0.025) { heardSpeech = true; lastLoudAt = now; }
+          if ((heardSpeech && now - lastLoudAt > 1250) || (now - startTs > 14000)) {
             rec.stop();
             return;
           }
