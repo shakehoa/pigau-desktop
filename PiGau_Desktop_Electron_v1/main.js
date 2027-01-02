@@ -530,23 +530,36 @@ ipcMain.handle('pigau:sayMac', async (_event, text) => {
 });
 
 // === v18: Safe Local Folder Picker & Document Reader (zero cloud upload of raw files!) ===
-const READABLE_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.html', '.htm', '.xml', '.doc', '.docx', '.rtf', '.py', '.js', '.ts']);
+const TEXT_EXTS = new Set(['.txt', '.md', '.csv', '.tsv', '.json', '.html', '.htm', '.xml', '.doc', '.docx', '.rtf', '.py', '.js', '.ts', '.svg']);
+const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.heic']);
+const VISION_DOC_EXTS = new Set(['.pdf', '.ai', '.eps', '.psd']);
+const SHEET_EXTS = new Set(['.xlsx', '.xls']);
 
 function readFileTextLocal(fullPath, ext) {
+  const { execFileSync } = require('child_process');
   try {
     if (ext === '.docx' || ext === '.rtf' || ext === '.doc') {
       if (process.platform === 'darwin') {
-        const { execFileSync } = require('child_process');
         try {
-          const out = execFileSync('textutil', ['-convert', 'txt', '-stdout', fullPath], { timeout: 5000, maxBuffer: 2 * 1024 * 1024 });
+          const out = execFileSync('textutil', ['-convert', 'txt', '-stdout', fullPath], { timeout: 6000, maxBuffer: 4 * 1024 * 1024 });
           return out.toString('utf-8').trim();
         } catch (_) {}
       }
-      const raw = fs.readFileSync(fullPath, 'utf-8');
-      return raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      return fs.readFileSync(fullPath, 'utf-8').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    if (ext === '.xlsx' || ext === '.xls') {
+      // Zero-dep quick XML text pull for .xlsx sharedStrings/cells
+      if (ext === '.xlsx' && process.platform !== 'win32') {
+        try {
+          const out = execFileSync('unzip', ['-p', fullPath, 'xl/sharedStrings.xml'], { timeout: 5000, maxBuffer: 4 * 1024 * 1024 });
+          const txt = out.toString('utf-8').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+          if (txt) return txt;
+        } catch (_) {}
+      }
+      return '';
     }
     const raw = fs.readFileSync(fullPath, 'utf-8');
-    if (ext === '.html' || ext === '.htm' || ext === '.xml') {
+    if (ext === '.html' || ext === '.htm' || ext === '.xml' || ext === '.svg') {
       return raw.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     }
     return raw.trim();
@@ -555,32 +568,113 @@ function readFileTextLocal(fullPath, ext) {
   }
 }
 
-function scanFolderLocal(folderPath) {
-  const entries = fs.readdirSync(folderPath, { withFileTypes: true });
-  const files = [];
-  let combined = '';
+function makeVisionPayload(fullPath, ext, fileName) {
+  const { execFileSync } = require('child_process');
+  const tmpDir = os.tmpdir();
+  try {
+    if (ext === '.pdf') {
+      const buf = fs.readFileSync(fullPath);
+      if (buf.length <= 4.5 * 1024 * 1024) {
+        return { name: fileName, mimeType: 'application/pdf', base64: buf.toString('base64') };
+      }
+      if (process.platform === 'darwin') {
+        // Large PDF -> QuickLook thumbnail preview JPEG
+        execFileSync('qlmanage', ['-t', '-s', '1280', '-o', tmpDir, fullPath], { timeout: 8000, stdio: 'ignore' });
+        const thumb = path.join(tmpDir, path.basename(fullPath) + '.png');
+        if (fs.existsSync(thumb)) {
+          const b64 = fs.readFileSync(thumb).toString('base64');
+          try { fs.unlinkSync(thumb); } catch (_) {}
+          return { name: fileName, mimeType: 'image/png', base64: b64 };
+        }
+      }
+      return null;
+    }
+    if (IMAGE_EXTS.has(ext)) {
+      if (process.platform === 'darwin' && (ext === '.heic' || fs.statSync(fullPath).size > 1.8 * 1024 * 1024)) {
+        const outJpg = path.join(tmpDir, 'pg_' + Date.now() + '_' + Math.random().toString(16).slice(2, 6) + '.jpg');
+        execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '72', '-Z', '1280', fullPath, '--out', outJpg], { timeout: 8000, stdio: 'ignore' });
+        if (fs.existsSync(outJpg)) {
+          const b64 = fs.readFileSync(outJpg).toString('base64');
+          try { fs.unlinkSync(outJpg); } catch (_) {}
+          return { name: fileName, mimeType: 'image/jpeg', base64: b64 };
+        }
+      }
+      const buf = fs.readFileSync(fullPath);
+      if (buf.length <= 3.5 * 1024 * 1024) {
+        const mime = ext === '.png' ? 'image/png' : (ext === '.webp' ? 'image/webp' : (ext === '.gif' ? 'image/gif' : 'image/jpeg'));
+        return { name: fileName, mimeType: mime, base64: buf.toString('base64') };
+      }
+      return null;
+    }
+    if (ext === '.ai' || ext === '.eps' || ext === '.psd') {
+      if (process.platform === 'darwin') {
+        try {
+          execFileSync('qlmanage', ['-t', '-s', '1280', '-o', tmpDir, fullPath], { timeout: 8000, stdio: 'ignore' });
+          const thumb = path.join(tmpDir, path.basename(fullPath) + '.png');
+          if (fs.existsSync(thumb)) {
+            const b64 = fs.readFileSync(thumb).toString('base64');
+            try { fs.unlinkSync(thumb); } catch (_) {}
+            return { name: fileName, mimeType: 'image/png', base64: b64 };
+          }
+        } catch (_) {}
+      }
+      // PDF-compatible .ai fallback
+      if (ext === '.ai') {
+        const buf = fs.readFileSync(fullPath);
+        if (buf.slice(0, 4).toString('ascii') === '%PDF' && buf.length <= 4 * 1024 * 1024) {
+          return { name: fileName, mimeType: 'application/pdf', base64: buf.toString('base64') };
+        }
+      }
+      return null;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function scanFolderLocal(folderPath, depth = 0, acc = null) {
+  const state = acc || { files: [], visionItems: [], combinedText: '' };
+  if (depth > 2 || state.files.length >= 30) return state;
+  let entries = [];
+  try { entries = fs.readdirSync(folderPath, { withFileTypes: true }); } catch (_) { return state; }
   for (const ent of entries) {
-    if (!ent.isFile() || ent.name.startsWith('.')) continue;
-    const ext = path.extname(ent.name).toLowerCase();
-    if (!READABLE_EXTS.has(ext)) continue;
+    if (state.files.length >= 30) break;
+    if (ent.name.startsWith('.')) continue;
     const full = path.join(folderPath, ent.name);
+    if (ent.isDirectory()) {
+      scanFolderLocal(full, depth + 1, state);
+      continue;
+    }
+    if (!ent.isFile()) continue;
+    const ext = path.extname(ent.name).toLowerCase();
     let statSize = 0;
     try { statSize = fs.statSync(full).size; } catch (_) {}
-    if (statSize > 5 * 1024 * 1024) continue;
-    const txt = readFileTextLocal(full, ext).slice(0, 6000);
-    if (!txt) continue;
-    files.push({ name: ent.name, ext, size: statSize, preview: txt.slice(0, 220) });
-    if (combined.length < 22000) {
-      combined += `\n--- FILE: ${ent.name} ---\n${txt}\n`;
+    if (statSize > 25 * 1024 * 1024) continue;
+
+    if (TEXT_EXTS.has(ext) || SHEET_EXTS.has(ext)) {
+      const txt = readFileTextLocal(full, ext).slice(0, 6000);
+      if (txt) {
+        state.files.push({ name: ent.name, ext, size: statSize, kind: 'text', preview: txt.slice(0, 180) });
+        if (state.combinedText.length < 24000) state.combinedText += `\n--- FILE: ${ent.name} ---\n${txt}\n`;
+        continue;
+      }
     }
-    if (files.length >= 25) break;
+    if ((IMAGE_EXTS.has(ext) || VISION_DOC_EXTS.has(ext)) && state.visionItems.length < 8) {
+      const vp = makeVisionPayload(full, ext, ent.name);
+      if (vp) {
+        state.files.push({ name: ent.name, ext, size: statSize, kind: 'vision', preview: 'Sẽ đọc bằng AI Vision/OCR' });
+        state.visionItems.push(vp);
+        continue;
+      }
+    }
+    // Always record unsupported files transparently so user knows what was inside
+    state.files.push({ name: ent.name, ext, size: statSize, kind: 'meta', preview: 'Chỉ ghi nhận tên/dung lượng' });
   }
-  return { files, combinedText: combined.trim() };
+  return state;
 }
 
 ipcMain.handle('pigau:pickFolder', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
-    title: 'Chọn thư mục tài liệu cho PiGau đọc',
+    title: 'Chọn thư mục tài liệu cho PiGau đọc (PDF, JPG, PNG, AI, DOCX, XLSX...)',
     properties: ['openDirectory'],
   });
   if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
@@ -592,7 +686,8 @@ ipcMain.handle('pigau:pickFolder', async () => {
       folderPath,
       folderName: path.basename(folderPath),
       files: scanned.files,
-      combinedText: scanned.combinedText,
+      visionItems: scanned.visionItems,
+      combinedText: scanned.combinedText.trim(),
     };
   } catch (e) {
     return { ok: false, message: 'Không đọc được thư mục: ' + e.message };
@@ -607,34 +702,94 @@ ipcMain.handle('pigau:readFolder', async (_event, folderPath) => {
       folderPath,
       folderName: path.basename(folderPath),
       files: scanned.files,
-      combinedText: scanned.combinedText,
+      visionItems: scanned.visionItems,
+      combinedText: scanned.combinedText.trim(),
     };
   } catch (e) {
     return { ok: false, message: 'Không đọc được thư mục: ' + e.message };
   }
 });
 
-// === v18: Real Excel Export (UTF-8 BOM .csv -> opens natively in Microsoft Excel!) ===
+// === v19: Real Zero-Dependency .XLSX Excel Workbook Export (TRUE columns A,B,C,D on Mac & Windows!) ===
+function colLetter(n) {
+  let s = '';
+  while (n >= 0) {
+    s = String.fromCharCode((n % 26) + 65) + s;
+    n = Math.floor(n / 26) - 1;
+  }
+  return s;
+}
+
 ipcMain.handle('pigau:createExcelReport', async (_event, payload = {}) => {
   const baseDir = ensurePiGauFolders();
   const outDir = path.join(baseDir, 'Du_an');
   try { fs.mkdirSync(outDir, { recursive: true }); } catch (_) {}
   const safeName = String(payload.title || 'Bao_cao_PiGau').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 48) || 'Bao_cao_PiGau';
-  const filePath = path.join(outDir, `${safeName}_${Date.now().toString().slice(-4)}.csv`);
-  const rows = Array.isArray(payload.rows) ? payload.rows : [];
-  const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = rows.length
-    ? rows.map(r => (Array.isArray(r) ? r.map(csvEsc).join(',') : csvEsc(r)))
-    : [csvEsc('Mục') + ',' + csvEsc('Nội dung'), ...String(payload.content || '').split(/\n+/).filter(Boolean).map((ln, i) => `${csvEsc(i + 1)},${csvEsc(ln)}`)];
-  fs.writeFileSync(filePath, '\uFEFF' + lines.join('\r\n'), 'utf-8');
-  if (process.platform === 'darwin') {
-    execFile('open', ['-a', 'Microsoft Excel', filePath], (err) => {
-      if (err) shell.openPath(filePath);
-    });
-  } else {
-    await shell.openPath(filePath);
+  const xlsxPath = path.join(outDir, `${safeName}_${Date.now().toString().slice(-4)}.xlsx`);
+  const rows = Array.isArray(payload.rows) && payload.rows.length
+    ? payload.rows
+    : [['Mục', 'Nội dung'], ...String(payload.content || '').split(/\n+/).filter(Boolean).map((ln, i) => [String(i + 1), ln])];
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pigau-xlsx-'));
+  try {
+    const mk = (p) => fs.mkdirSync(path.join(tmpDir, p), { recursive: true });
+    mk('_rels'); mk('xl'); mk('xl/_rels'); mk('xl/worksheets');
+
+    fs.writeFileSync(path.join(tmpDir, '[Content_Types].xml'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>`);
+
+    fs.writeFileSync(path.join(tmpDir, '_rels/.rels'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`);
+
+    fs.writeFileSync(path.join(tmpDir, 'xl/workbook.xml'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="Bao_cao" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`);
+
+    fs.writeFileSync(path.join(tmpDir, 'xl/_rels/workbook.xml.rels'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+</Relationships>`);
+
+    const sheetRows = rows.map((r, rIdx) => {
+      const cells = (Array.isArray(r) ? r : [r]).map((val, cIdx) => {
+        const ref = `${colLetter(cIdx)}${rIdx + 1}`;
+        return `<c r="${ref}" t="inlineStr"><is><t>${xmlEsc(val)}</t></is></c>`;
+      }).join('');
+      return `<row r="${rIdx + 1}">${cells}</row>`;
+    }).join('');
+
+    fs.writeFileSync(path.join(tmpDir, 'xl/worksheets/sheet1.xml'), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>${sheetRows}</sheetData>
+</worksheet>`);
+
+    const { execFileSync } = require('child_process');
+    if (process.platform === 'win32') {
+      execFileSync('powershell.exe', ['-NoProfile', '-Command', `Compress-Archive -Path '${tmpDir}\\*' -DestinationPath '${xlsxPath}' -Force`], { timeout: 10000 });
+    } else {
+      execFileSync('zip', ['-rq', xlsxPath, '.'], { cwd: tmpDir, timeout: 10000 });
+    }
+    if (process.platform === 'darwin') {
+      execFile('open', ['-a', 'Microsoft Excel', xlsxPath], (err) => {
+        if (err) shell.openPath(xlsxPath);
+      });
+    } else {
+      await shell.openPath(xlsxPath);
+    }
+    return { ok: true, filePath: xlsxPath, message: `Đã xuất file Excel chuẩn (.xlsx) và mở trực tiếp: ${xlsxPath}` };
+  } catch (e) {
+    return { ok: false, message: 'Lỗi tạo Excel: ' + e.message };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
   }
-  return { ok: true, filePath, message: `Đã tạo bảng báo cáo Excel và mở trực tiếp: ${filePath}` };
 });
 
 // === v18: Real Zero-Dependency PowerPoint Export (.pptx OOXML zipped via system zip!) ===
