@@ -14,3 +14,5 @@ contextBridge.exposeInMainWorld('pigauNative', {
   runAutomation: (recipe, payload) => ipcRenderer.invoke('pigau:runAutomation', recipe, payload),
   onKillSwitch: (cb) => ipcRenderer.on('pigau:killSwitch', () => cb && cb()),
 });
+
+// Added in v10

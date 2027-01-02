@@ -103,6 +103,44 @@ function createWindow() {
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
+
+// PiGau v10: Real OAuth callback handler (pigau://oauth-callback?oauth=ok&provider=google)
+try {
+  if (process.defaultApp && process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient('pigau', process.execPath, [path.resolve(process.argv[1])]);
+  } else {
+    app.setAsDefaultProtocolClient('pigau');
+  }
+} catch (_) {}
+
+function handleDeepLink(rawUrl) {
+  if (!rawUrl || !String(rawUrl).startsWith('pigau://')) return;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    mainWindow.webContents.send('pigau:oauthComplete', String(rawUrl));
+  }
+}
+
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  handleDeepLink(url);
+});
+
+const gotSingleLock = app.requestSingleInstanceLock();
+if (gotSingleLock) {
+  app.on('second-instance', (_event, argv) => {
+    const deep = (argv || []).find((a) => String(a).startsWith('pigau://'));
+    if (deep) handleDeepLink(deep);
+    else if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
+
 app.whenReady().then(async () => {
   ensurePiGauFolders();
   if (process.platform === 'darwin' && systemPreferences.askForMediaAccess) {
