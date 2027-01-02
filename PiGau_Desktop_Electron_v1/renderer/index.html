@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PiGau Universal AI Hub — PiGau Hub • Desktop v14</title>
+  <title>PiGau Universal AI Hub — PiGau Hub • Desktop v15</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1440,7 +1440,7 @@ render();
     if (!pill) return;
     if (currentUser) {
       const shortName = currentUser.email ? currentUser.email.split('@')[0] : 'Cloud';
-      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v14</span>`;
+      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v15</span>`;
     } else {
       pill.innerHTML = `<span class="pg-cloud-dot"></span><span>Đăng nhập Cloud</span>`;
     }
@@ -5052,8 +5052,14 @@ render();
 
 
 
-<style id="pg-v14-css">
-  #pg-v14-live-pill {
+
+
+
+
+
+
+<style id="pg-v15-css">
+  #pg-v15-live-pill {
     position: fixed;
     left: 50%;
     transform: translateX(-50%);
@@ -5072,16 +5078,16 @@ render();
     cursor: pointer;
     white-space: nowrap;
   }
-  #pg-v14-live-pill.on { display: inline-flex; }
-  #pg-v14-live-pill.rec { background: #dc2626; }
-  #pg-v14-live-pill.think { background: #1F6F78; }
-  #pg-v14-live-pill.speak { background: #1DB584; }
-  #pg-v14-toast {
+  #pg-v15-live-pill.on { display: inline-flex; }
+  #pg-v15-live-pill.rec { background: #dc2626; }
+  #pg-v15-live-pill.think { background: #1F6F78; }
+  #pg-v15-live-pill.speak { background: #1DB584; }
+  #pg-v15-toast {
     position: fixed;
     right: 18px;
     bottom: 112px;
     z-index: 9998;
-    max-width: 400px;
+    max-width: 420px;
     background: #fff;
     color: #123b42;
     border: 1px solid rgba(21,89,99,0.22);
@@ -5093,18 +5099,18 @@ render();
     box-shadow: 0 12px 32px rgba(15,23,42,0.16);
     display: none;
   }
-  #pg-v14-toast.on { display: block; }
-  #pg-v14-toast.err { border-left-color: #dc2626; }
+  #pg-v15-toast.on { display: block; }
+  #pg-v15-toast.err { border-left-color: #dc2626; }
 </style>
-<div id="pg-v14-live-pill">● Đang nghe…</div>
-<div id="pg-v14-toast"></div>
-<script id="pg-v14-desktop-agent-voice">
+<div id="pg-v15-live-pill">● Đang nghe…</div>
+<div id="pg-v15-toast"></div>
+<script id="pg-v15-desktop-agent-voice">
 (function () {
   const SB_URL = 'https://nzfdafsapjeqcpkpahcj.supabase.co';
   const SB_KEY = 'sb_publishable_yQrt2Jyd5Akse67uq2H3HA_Wj0kYCfg';
   const realFetch = window.fetch.bind(window);
-  const pill = document.getElementById('pg-v14-live-pill');
-  const toast = document.getElementById('pg-v14-toast');
+  const pill = document.getElementById('pg-v15-live-pill');
+  const toast = document.getElementById('pg-v15-toast');
 
   function getTk() {
     try {
@@ -5128,10 +5134,14 @@ render();
     toast.textContent = msg;
     toast.className = 'on' + (isErr ? ' err' : '');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toast.className = ''; }, 8000);
+    toastTimer = setTimeout(() => { toast.className = ''; }, 9000);
   }
 
-  // --- 1. SYNCHRONOUS Local Desktop Command Matcher (stops click/Enter BEFORE await!) ---
+  // Exact home command input (NEVER grabs the empty top search bar!)
+  function getHomeInput() {
+    return document.getElementById('homeCmdInput') || document.querySelector('#homeCmdForm input[type="text"], #homeCmdForm input');
+  }
+
   const APP_PATTERNS = [
     ['blender', /\bblender\b/i],
     ['sketchup', /\bsketchup\b/i],
@@ -5164,26 +5174,21 @@ render();
     if (!text || !window.pigauNative || !window.pigauNative.isElectron) return null;
     const low = text.toLowerCase();
 
-    // A) Blender 3D exhibition room / house (matches even without the word "mở")
     if (/blender/i.test(low) && /(dựng|tạo|vẽ|phòng|gian|triển\s*lãm|nhà|khối|3d|kích\s*thước)/i.test(low)) {
       const dm = text.match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
       if (dm) return { type: 'auto', recipe: 'blender_room', payload: { w: Number(dm[1]), d: Number(dm[2]), h: Number(dm[3]) } };
       if (/nhà|house/i.test(low)) return { type: 'auto', recipe: 'blender_house', payload: {} };
       return { type: 'auto', recipe: 'blender_room', payload: { w: 8, d: 4, h: 3 } };
     }
-    // B) Apple Notes
     if (/(tạo|viết)\s+(ghi\s*chú|note)/i.test(low)) {
       return { type: 'auto', recipe: 'notes_create', payload: { title: 'Ghi chú PiGau', body: text } };
     }
-    // C) Apple Mail draft
     if (/(soạn|tạo\s+nháp|viết\s+nháp)\s*(mail|email)/i.test(low)) {
       return { type: 'auto', recipe: 'mail_draft', payload: { subject: 'Bản nháp từ PiGau Hub', content: text } };
     }
-    // D) TikTok folder
     if (/thư\s*mục\s*tiktok/i.test(low)) {
       return { type: 'auto', recipe: 'open_tiktok_folder', payload: {} };
     }
-    // E) Direct app launch
     if (/\b(mở|bật|khởi\s*động|chạy|open|launch)\b/i.test(low)) {
       for (const [key, rx] of APP_PATTERNS) {
         if (rx.test(low)) return { type: 'app', appKey: key };
@@ -5208,38 +5213,62 @@ render();
     }
   }
 
-  function getCommandInput() {
-    return document.querySelector('#cmdInput, #chatInput, input[placeholder*="Nhập yêu cầu"], input[placeholder*="lệnh"], textarea');
-  }
-
-  // SYNCHRONOUS preventDefault + stopImmediatePropagation BEFORE async call!
-  document.addEventListener('click', (e) => {
-    const btn = e.target.closest('#sendBtn, #runBtn, button');
-    if (!btn) return;
-    const label = (btn.textContent || '').trim();
-    if (!/(Chạy kiểm quyền|Gửi|Send)/i.test(label) && btn.id !== 'sendBtn') return;
-    const inp = getCommandInput();
+  // === WINDOW capture phase ALWAYS fires BEFORE any document listener! ===
+  window.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!form || form.id !== 'homeCmdForm') return;
+    const inp = getHomeInput();
     const val = inp ? String(inp.value || '').trim() : '';
     const match = matchLocalCommand(val);
     if (!match) return;
     e.preventDefault();
+    e.stopPropagation();
     e.stopImmediatePropagation();
     if (inp) inp.value = '';
-    showToast('⚡ Đang chạy lệnh trực tiếp trên macOS…', false);
+    showToast('⚡ Đang thực thi trực tiếp trên macOS: ' + val, false);
     executeLocalMatch(match);
   }, true);
 
-  document.addEventListener('keydown', (e) => {
+  window.addEventListener('click', (e) => {
+    // 1. Intercept #homeMicBtn / mic buttons FIRST (beats all 3 old document listeners!)
+    const mic = e.target && e.target.closest && e.target.closest('#homeMicBtn, [data-global-mic], #micBtn, .mic-orb');
+    if (mic) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (handsFree) stopVoice();
+      else { handsFree = true; busyTurn = false; listenTurn(); }
+      return;
+    }
+    // 2. Intercept #homeCmdForm submit button
+    const sub = e.target && e.target.closest && e.target.closest('#homeCmdForm button[type="submit"], #homeCmdForm button');
+    if (sub) {
+      const inp = getHomeInput();
+      const val = inp ? String(inp.value || '').trim() : '';
+      const match = matchLocalCommand(val);
+      if (match) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (inp) inp.value = '';
+        showToast('⚡ Đang thực thi trực tiếp trên macOS: ' + val, false);
+        executeLocalMatch(match);
+      }
+    }
+  }, true);
+
+  window.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.shiftKey) return;
-    const inp = e.target.closest('input, textarea');
+    const inp = e.target && e.target.closest && e.target.closest('#homeCmdInput, #homeCmdForm input');
     if (!inp) return;
     const val = String(inp.value || '').trim();
     const match = matchLocalCommand(val);
     if (!match) return;
     e.preventDefault();
+    e.stopPropagation();
     e.stopImmediatePropagation();
     inp.value = '';
-    showToast('⚡ Đang chạy lệnh trực tiếp trên macOS…', false);
+    showToast('⚡ Đang thực thi trực tiếp trên macOS: ' + val, false);
     executeLocalMatch(match);
   }, true);
 
@@ -5275,13 +5304,16 @@ render();
       });
       return;
     }
-    const inp = getCommandInput();
+    const inp = getHomeInput();
+    const form = document.getElementById('homeCmdForm');
     if (inp) {
       inp.value = clean;
       inp.dispatchEvent(new Event('input', { bubbles: true }));
-      const btn = Array.from(document.querySelectorAll('button')).find(b => /Chạy kiểm quyền/i.test(b.textContent || ''));
-      if (btn) btn.click();
-      else inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      if (form && typeof form.requestSubmit === 'function') {
+        form.requestSubmit();
+      } else if (form) {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      }
     }
     setTimeout(() => { busyTurn = false; if (handsFree) listenTurn(); }, 7000);
   }
@@ -5293,14 +5325,14 @@ render();
     chunks = [];
     try {
       const s = await ensureMic();
-      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+      const mime = (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) ? 'audio/webm;codecs=opus' : 'audio/webm';
       rec = new MediaRecorder(s, { mimeType: mime });
       rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
       rec.onstop = async () => {
         if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
         if (!handsFree) { hidePill(); return; }
         const blob = new Blob(chunks, { type: mime });
-        if (blob.size < 1800) {
+        if (blob.size < 1200) {
           setTimeout(() => { if (handsFree && !busyTurn) listenTurn(); }, 250);
           return;
         }
@@ -5324,8 +5356,9 @@ render();
           const tr = String((j && (j.transcript || j.text)) || '').trim();
           if (!tr) {
             busyTurn = false;
-            showToast('Không nghe rõ — bạn thử nói gần mic hơn một chút nhé.', true);
-            if (handsFree) setTimeout(() => { if (handsFree && !busyTurn) listenTurn(); }, 400);
+            const errMsg = (j && j.error) ? ('Lỗi STT: ' + j.error) : 'Chưa nghe rõ — bạn thử nói to & gần mic hơn nhé.';
+            showToast(errMsg, true);
+            if (handsFree) setTimeout(() => { if (handsFree && !busyTurn) listenTurn(); }, 450);
             return;
           }
           showToast('🎙 Bạn nói: ' + tr, false);
@@ -5354,7 +5387,7 @@ render();
           for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
           const rms = Math.sqrt(sum / buf.length);
           const now = Date.now();
-          if (rms > 0.025) { heardSpeech = true; lastLoudAt = now; }
+          if (rms > 0.022) { heardSpeech = true; lastLoudAt = now; }
           if ((heardSpeech && now - lastLoudAt > 1250) || (now - startTs > 14000)) {
             rec.stop();
             return;
@@ -5370,15 +5403,6 @@ render();
       showToast('Chưa có quyền Micro — vào Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Micrô → bật PiGau Hub.', true);
     }
   }
-
-  document.addEventListener('click', (e) => {
-    const mic = e.target.closest('#micBtn, .mic-orb, [aria-label*="Nói"], [title*="Nói"]');
-    if (!mic) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (handsFree) stopVoice();
-    else { handsFree = true; busyTurn = false; listenTurn(); }
-  }, true);
 })();
 </script>
 
