@@ -1440,7 +1440,7 @@ render();
     if (!pill) return;
     if (currentUser) {
       const shortName = currentUser.email ? currentUser.email.split('@')[0] : 'Cloud';
-      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v9</span>`;
+      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v11</span>`;
     } else {
       pill.innerHTML = `<span class="pg-cloud-dot"></span><span>Đăng nhập Cloud</span>`;
     }
@@ -3957,7 +3957,7 @@ render();
   if (document.getElementById('pg-voice-source-pill')) return;
   const SOURCES = [
     { id: 'auto', label: '🔊 Giọng: Tự động' },
-    { id: 'openai', label: '🔊 Giọng: ChatGPT (OAuth)' },
+    { id: 'openai', label: '🔊 Giọng: PiGau (Aoede)' },
     { id: 'gemini', label: '🔊 Giọng: Gemini (OAuth)' },
     { id: 'local', label: '🔊 Giọng: Trên máy (Offline)' },
   ];
@@ -4532,5 +4532,518 @@ render();
   }, true);
 })();
 </script>
+
+<script id="pg-v10-oauth-script">
+(function () {
+  const OAUTH_START_URL = 'https://nzfdafsapjeqcpkpahcj.supabase.co/functions/v1/oauth-start';
+
+  function showToast(msg, ok = true) {
+    let t = document.getElementById('pg-v10-toast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'pg-v10-toast';
+      t.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:10120;padding:11px 18px;border-radius:14px;font-family:Inter,-apple-system,sans-serif;font-size:13px;font-weight:700;box-shadow:0 12px 32px rgba(15,38,44,.22);max-width:90vw;text-align:center;';
+      document.body.appendChild(t);
+    }
+    t.style.background = ok ? '#0F766E' : '#992B2B';
+    t.style.color = '#FFFFFF';
+    t.textContent = msg;
+    t.style.display = 'block';
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => { t.style.display = 'none'; }, 5500);
+  }
+
+  function getSupabaseAccessToken() {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || (!k.includes('auth-token') && !k.includes('sb-'))) continue;
+        const v = localStorage.getItem(k);
+        if (!v || v[0] !== '{') continue;
+        const obj = JSON.parse(v);
+        if (obj && obj.access_token) return obj.access_token;
+        if (obj && obj.currentSession && obj.currentSession.access_token) return obj.currentSession.access_token;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function openExternalUrl(url) {
+    if (window.pigauDesktop && typeof window.pigauDesktop.openExternal === 'function') {
+      window.pigauDesktop.openExternal(url);
+    } else if (window.pigau && typeof window.pigau.openExternal === 'function') {
+      window.pigau.openExternal(url);
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  async function startRealGoogleOAuth() {
+    const token = getSupabaseAccessToken();
+    if (!token) {
+      showToast('Hãy đăng nhập tài khoản PiGau Cloud trước khi kết nối Google OAuth.', false);
+      return false;
+    }
+    try {
+      showToast('Đang tạo phiên đăng nhập Google OAuth an toàn…', true);
+      const res = await fetch(OAUTH_START_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + token,
+        },
+        body: JSON.stringify({
+          provider: 'google',
+          returnTo: 'pigau://oauth-callback',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.authUrl) {
+        showToast('Lỗi OAuth: ' + (data.error || ('HTTP ' + res.status)), false);
+        return false;
+      }
+      openExternalUrl(data.authUrl);
+      showToast('Đã mở Google trên trình duyệt — bấm "Cho phép" để tự quay về PiGau Hub!', true);
+      return true;
+    } catch (err) {
+      showToast('Không kết nối được oauth-start: ' + (err.message || err), false);
+      return false;
+    }
+  }
+
+  // Upgrade the "Tiếp tục với Google" button in v9 login sheet to call real OAuth for Google/Gemini
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('#pg-ls-google');
+    if (!btn) return;
+    const titleEl = document.getElementById('pg-ls-title');
+    const title = (titleEl ? titleEl.textContent : '').toLowerCase();
+    // Run real OAuth 2.0 + PKCE when connecting Google / Gemini
+    if (title.includes('gemini') || title.includes('google')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const backdrop = document.getElementById('pg-login-sheet-backdrop');
+      if (backdrop) backdrop.classList.remove('open');
+      await startRealGoogleOAuth();
+    }
+  }, true);
+
+  // Listen for pigau://oauth-callback return from Safari/Chrome
+  const onCb = (rawUrl) => {
+    try {
+      const u = new URL(rawUrl);
+      const ok = u.searchParams.get('oauth') === 'ok';
+      const provider = u.searchParams.get('provider') || 'google';
+      if (ok) {
+        showToast(`✅ Đã kết nối thật ${provider.toUpperCase()} qua OAuth 2.0 + PKCE!`, true);
+      } else {
+        showToast(`Chưa hoàn tất kết nối ${provider}: ${u.searchParams.get('error') || 'đã hủy'}.`, false);
+      }
+    } catch (_) {
+      showToast('Đã quay về PiGau Hub từ trình duyệt.', true);
+    }
+  };
+  if (window.pigauDesktop && typeof window.pigauDesktop.onOAuthComplete === 'function') {
+    window.pigauDesktop.onOAuthComplete(onCb);
+  }
+  if (window.pigau && typeof window.pigau.onOAuthComplete === 'function') {
+    window.pigau.onOAuthComplete(onCb);
+  }
+})();
+</script>
+
+<script id="pg-v11-release-script">
+(function () {
+
+  const PIGAU_DEFAULT_VOICE = 'Aoede';
+  const PIGAU_SB_URL = 'https://nzfdafsapjeqcpkpahcj.supabase.co';
+  const PIGAU_SB_KEY = 'sb_publishable_yQrt2Jyd5Akse67uq2H3HA_Wj0kYCfg';
+
+  function pgGetToken() {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || (!k.includes('auth-token') && !k.includes('sb-'))) continue;
+        const v = localStorage.getItem(k);
+        if (!v || v[0] !== '{') continue;
+        const obj = JSON.parse(v);
+        if (obj && obj.access_token) return obj.access_token;
+        if (obj && obj.currentSession && obj.currentSession.access_token) return obj.currentSession.access_token;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function pgPcmToWavBlob(base64Pcm, sampleRate) {
+    const bin = atob(base64Pcm);
+    const len = bin.length;
+    const pcm = new Uint8Array(len);
+    for (let i = 0; i < len; i++) pcm[i] = bin.charCodeAt(i);
+    const buffer = new ArrayBuffer(44 + len);
+    const view = new DataView(buffer);
+    const ws = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+    ws(0, 'RIFF'); view.setUint32(4, 36 + len, true); ws(8, 'WAVE'); ws(12, 'fmt ');
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true); ws(36, 'data');
+    view.setUint32(40, len, true);
+    new Uint8Array(buffer, 44).set(pcm);
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  async function pgSpeakAoede(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    try {
+      const headers = { 'Content-Type': 'application/json', 'apikey': PIGAU_SB_KEY };
+      const tk = pgGetToken();
+      if (tk) headers['Authorization'] = 'Bearer ' + tk;
+      const res = await fetch(PIGAU_SB_URL + '/functions/v1/super-responder', {
+        method: 'POST', headers,
+        body: JSON.stringify({ mode: 'tts', voice: PIGAU_DEFAULT_VOICE, prompt: clean }),
+      });
+      const data = await res.json();
+      if (data && data.audioBase64) {
+        const mime = String(data.mimeType || 'audio/L16;rate=24000');
+        let blob;
+        if (/wav/i.test(mime)) {
+          const bin = atob(data.audioBase64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          blob = new Blob([bytes], { type: 'audio/wav' });
+        } else {
+          const rm = mime.match(/rate=(\d+)/i);
+          blob = pgPcmToWavBlob(data.audioBase64, rm ? Number(rm[1]) : 24000);
+        }
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.onended = () => URL.revokeObjectURL(url);
+        await audio.play();
+        return true;
+      }
+    } catch (_) {}
+    // Safe fallback to device Vietnamese voice
+    try {
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(clean);
+        u.lang = 'vi-VN';
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      }
+    } catch (_) {}
+    return false;
+  }
+  window.pgSpeakAoede = pgSpeakAoede;
+
+  // 1. Default voice preference = Aoede (Giọng 3)
+  try { localStorage.setItem('pigau_default_voice', 'Aoede'); } catch (_) {}
+
+  // 2. Poll Supabase remote_tasks every 4.5s so Mobile can dispatch real tasks to this Mac/PC
+  let busyRemote = false;
+  async function pollRemoteTasks() {
+    if (busyRemote) return;
+    const token = pgGetToken();
+    if (!token) return;
+    busyRemote = true;
+    try {
+      const res = await fetch(PIGAU_SB_URL + '/rest/v1/remote_tasks?status=eq.pending&order=created_at.asc&limit=1', {
+        headers: { 'apikey': PIGAU_SB_KEY, 'Authorization': 'Bearer ' + token },
+      });
+      if (!res.ok) return;
+      const rows = await res.json();
+      if (!Array.isArray(rows) || !rows.length) return;
+      const task = rows[0];
+      // Mark running
+      await fetch(PIGAU_SB_URL + '/rest/v1/remote_tasks?id=eq.' + encodeURIComponent(task.id), {
+        method: 'PATCH',
+        headers: { 'apikey': PIGAU_SB_KEY, 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'running', updated_at: new Date().toISOString() }),
+      });
+
+      let ok = false;
+      let resultMsg = 'Không tìm thấy cầu nối thực thi trên máy.';
+      const cmd = String(task.command_text || '').trim();
+      if (window.pigauDesktop && typeof window.pigauDesktop.runAgentAction === 'function') {
+        const r = await window.pigauDesktop.runAgentAction(cmd);
+        ok = !!(r && r.ok);
+        resultMsg = (r && r.message) ? r.message : JSON.stringify(r);
+      } else if (window.pigauDesktop && typeof window.pigauDesktop.launchApp === 'function') {
+        const r = await window.pigauDesktop.launchApp(cmd);
+        ok = !!(r && r.ok);
+        resultMsg = (r && r.message) ? r.message : ('Đã gọi mở: ' + cmd);
+      }
+
+      await fetch(PIGAU_SB_URL + '/rest/v1/remote_tasks?id=eq.' + encodeURIComponent(task.id), {
+        method: 'PATCH',
+        headers: { 'apikey': PIGAU_SB_KEY, 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: ok ? 'done' : 'failed',
+          result_message: resultMsg,
+          executed_by_host: navigator.platform || 'desktop',
+          updated_at: new Date().toISOString(),
+        }),
+      });
+      if (ok) pgSpeakAoede('Đã thực hiện xong việc từ điện thoại: ' + resultMsg);
+    } catch (_) {} finally {
+      busyRemote = false;
+    }
+  }
+  setInterval(pollRemoteTasks, 4500);
+})();
+</script>
+
+<style id="pg-v12-desktop-css">
+  #pg-v12-status-bar {
+    position: fixed;
+    top: 10px;
+    left: 12px;
+    z-index: 90;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    pointer-events: none;
+  }
+  .pg-v12-pill {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: rgba(255,255,255,0.92);
+    color: #155963;
+    border: 1px solid rgba(21,89,99,0.2);
+    box-shadow: 0 3px 10px rgba(21,89,99,0.1);
+    backdrop-filter: blur(8px);
+  }
+  .pg-v12-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #94a3b8;
+    display: inline-block;
+  }
+  .pg-v12-dot.on {
+    background: #1DB584;
+    box-shadow: 0 0 0 3px rgba(29,181,132,0.2);
+  }
+</style>
+<div id="pg-v12-status-bar">
+  <div id="pg-v12-loc" class="pg-v12-pill" style="display:none;">📍 --</div>
+  <div id="pg-v12-hb" class="pg-v12-pill"><span id="pg-v12-dot" class="pg-v12-dot"></span><span id="pg-v12-hb-txt">Desktop Hub: Chờ đăng nhập</span></div>
+</div>
+<script id="pg-v12-desktop-engine">
+(function () {
+  const SB_URL = 'https://nzfdafsapjeqcpkpahcj.supabase.co';
+  const SB_KEY = 'sb_publishable_yQrt2Jyd5Akse67uq2H3HA_Wj0kYCfg';
+  const realFetch = window.fetch.bind(window);
+  const locEl = document.getElementById('pg-v12-loc');
+  const dotEl = document.getElementById('pg-v12-dot');
+  const hbTxt = document.getElementById('pg-v12-hb-txt');
+
+  function getTk() {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || (!k.includes('auth-token') && !k.includes('sb-'))) continue;
+        const v = localStorage.getItem(k);
+        if (!v || v[0] !== '{') continue;
+        const obj = JSON.parse(v);
+        if (obj && obj.access_token) return obj.access_token;
+        if (obj && obj.currentSession && obj.currentSession.access_token) return obj.currentSession.access_token;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  // --- 1. Single pure Aoede voice engine (routes speechSynthesis.speak -> Aoede) ---
+  const singleAudio = new Audio();
+  singleAudio.preload = 'auto';
+  let curUrl = null, lastSpoken = '', lastSpokenAt = 0, seq = 0;
+
+  async function speakAoede(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    const now = Date.now();
+    if (clean === lastSpoken && now - lastSpokenAt < 4500) return true;
+    lastSpoken = clean;
+    lastSpokenAt = now;
+    const mySeq = ++seq;
+    try { singleAudio.pause(); } catch (_) {}
+    if (curUrl) { try { URL.revokeObjectURL(curUrl); } catch (_) {} curUrl = null; }
+    try {
+      const headers = { 'Content-Type': 'application/json', 'apikey': SB_KEY };
+      const tk = getTk();
+      if (tk) headers['Authorization'] = 'Bearer ' + tk;
+      const r = await realFetch(SB_URL + '/functions/v1/super-responder', {
+        method: 'POST', headers,
+        body: JSON.stringify({ mode: 'tts', voice: 'Aoede', prompt: clean }),
+      });
+      if (mySeq !== seq) return false;
+      const data = await r.json();
+      if (mySeq !== seq || !data || !data.audioBase64) return false;
+      const mime = String(data.mimeType || 'audio/L16;rate=24000');
+      const bin = atob(data.audioBase64);
+      const pcm = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) pcm[i] = bin.charCodeAt(i);
+      let blob;
+      if (/wav/i.test(mime)) {
+        blob = new Blob([pcm], { type: 'audio/wav' });
+      } else {
+        const rm = mime.match(/rate=(\d+)/i);
+        const sr = rm ? Number(rm[1]) : 24000;
+        const buf = new ArrayBuffer(44 + pcm.length);
+        const view = new DataView(buf);
+        const ws = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+        ws(0, 'RIFF'); view.setUint32(4, 36 + pcm.length, true); ws(8, 'WAVE'); ws(12, 'fmt ');
+        view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+        view.setUint32(24, sr, true); view.setUint32(28, sr * 2, true);
+        view.setUint16(32, 2, true); view.setUint16(34, 16, true); ws(36, 'data');
+        view.setUint32(40, pcm.length, true);
+        new Uint8Array(buf, 44).set(pcm);
+        blob = new Blob([buf], { type: 'audio/wav' });
+      }
+      const url = URL.createObjectURL(blob);
+      curUrl = url;
+      singleAudio.src = url;
+      singleAudio.onended = () => { if (curUrl === url) { URL.revokeObjectURL(url); curUrl = null; } };
+      await singleAudio.play().catch(() => {});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+  window.pgSpeakAoede = speakAoede;
+
+  if ('speechSynthesis' in window) {
+    try {
+      const origCancel = window.speechSynthesis.cancel.bind(window.speechSynthesis);
+      window.speechSynthesis.speak = function (utter) {
+        try { origCancel(); } catch (_) {}
+        const txt = utter && utter.text ? String(utter.text).trim() : '';
+        if (txt) speakAoede(txt);
+      };
+    } catch (_) {}
+  }
+
+  // --- 2. Auto Location (IP fallback) injected into super-responder ---
+  let userLoc = { lat: null, lon: null, label: '', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Ho_Chi_Minh' };
+  (async () => {
+    try {
+      const r = await realFetch('https://get.geojs.io/v1/ip/geo.json');
+      if (!r.ok) return;
+      const j = await r.json();
+      const lat = Number(j.latitude), lon = Number(j.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        const label = [j.city, j.region, j.country].filter(Boolean).join(', ');
+        userLoc = { lat, lon, label, timezone: j.timezone || userLoc.timezone };
+        if (locEl && label) { locEl.textContent = '📍 ' + label; locEl.style.display = 'inline-flex'; }
+      }
+    } catch (_) {}
+  })();
+
+  window.fetch = function (input, init) {
+    let isChat = false;
+    try {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (url.includes('/functions/v1/super-responder') && init && typeof init.body === 'string') {
+        const b = JSON.parse(init.body);
+        if (!b.mode || b.mode === 'chat') {
+          isChat = true;
+          b.location = userLoc;
+          init = Object.assign({}, init, { body: JSON.stringify(b) });
+        }
+      }
+    } catch (_) {}
+    const p = realFetch(input, init);
+    if (isChat) {
+      p.then((resp) => {
+        resp.clone().json().then((data) => {
+          if (data && data.reply) speakAoede(String(data.reply));
+        }).catch(() => {});
+      }).catch(() => {});
+    }
+    return p;
+  };
+
+  // --- 3. Real 25s paired_devices Online Heartbeat so Mobile shows Mac/Win Online! ---
+  let cachedWsId = null, cachedDevId = null;
+  function getDeskKey() {
+    let k = localStorage.getItem('pigau_desktop_device_key');
+    if (!k) {
+      k = 'pghub-' + Math.random().toString(16).slice(2, 10) + Date.now().toString(16).slice(-6);
+      localStorage.setItem('pigau_desktop_device_key', k);
+    }
+    return k;
+  }
+  function getDeskInfo() {
+    const plat = /Mac/i.test(navigator.platform || navigator.userAgent) ? 'macOS (PiGau Hub)' : (/Win/i.test(navigator.platform || navigator.userAgent) ? 'Windows (PiGau Hub)' : 'Linux (PiGau Hub)');
+    return { plat, name: 'PiGau Hub • ' + plat.split(' ')[0] };
+  }
+
+  async function sendHeartbeat() {
+    const tk = getTk();
+    if (!tk) {
+      if (dotEl) dotEl.classList.remove('on');
+      if (hbTxt) hbTxt.textContent = 'Desktop Hub: Chưa đăng nhập Cloud';
+      return;
+    }
+    const headers = { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + tk, 'Content-Type': 'application/json' };
+    try {
+      if (!cachedWsId) {
+        const mr = await realFetch(SB_URL + '/rest/v1/workspace_members?select=workspace_id&limit=1', { headers });
+        const mems = await mr.json();
+        cachedWsId = mems && mems[0] ? mems[0].workspace_id : null;
+      }
+      if (!cachedWsId) return;
+      const devKey = getDeskKey();
+      if (!cachedDevId) {
+        const fr = await realFetch(SB_URL + '/rest/v1/paired_devices?public_key_ed25519=eq.' + encodeURIComponent(devKey) + '&select=id&limit=1', { headers });
+        const found = await fr.json();
+        if (found && found[0]) cachedDevId = found[0].id;
+      }
+      if (cachedDevId) {
+        const pr = await realFetch(SB_URL + '/rest/v1/paired_devices?id=eq.' + encodeURIComponent(cachedDevId), {
+          method: 'PATCH', headers,
+          body: JSON.stringify({ last_seen_at: new Date().toISOString() }),
+        });
+        if (pr.ok) {
+          if (dotEl) dotEl.classList.add('on');
+          if (hbTxt) hbTxt.textContent = 'Online • Đồng bộ Mobile';
+        }
+      } else {
+        const ur = await realFetch(SB_URL + '/auth/v1/user', { headers });
+        const u = await ur.json();
+        if (u && u.id) {
+          const info = getDeskInfo();
+          const cr = await realFetch(SB_URL + '/rest/v1/paired_devices', {
+            method: 'POST',
+            headers: Object.assign({}, headers, { 'Prefer': 'return=representation' }),
+            body: JSON.stringify({
+              workspace_id: cachedWsId,
+              user_id: u.id,
+              device_name: info.name,
+              os_platform: info.plat,
+              public_key_ed25519: devKey,
+              allow_apps: true,
+              allow_files: true,
+              allow_screen: false,
+              last_seen_at: new Date().toISOString(),
+            }),
+          });
+          const created = await cr.json();
+          if (created && created[0]) cachedDevId = created[0].id;
+          if (dotEl) dotEl.classList.add('on');
+          if (hbTxt) hbTxt.textContent = 'Online • Đồng bộ Mobile';
+        }
+      }
+    } catch (_) {}
+  }
+  sendHeartbeat();
+  setInterval(sendHeartbeat, 25000);
+})();
+</script>
+
 </body>
 </html>
