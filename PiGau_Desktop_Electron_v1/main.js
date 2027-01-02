@@ -62,6 +62,23 @@ function ensurePiGauFolders() {
   return base;
 }
 
+function launchBlenderWithScript(pyPath) {
+  const macBin = '/Applications/Blender.app/Contents/MacOS/Blender';
+  if (process.platform === 'darwin' && fs.existsSync(macBin)) {
+    const child = spawn(macBin, ['--python', pyPath], { detached: true, stdio: 'ignore' });
+    child.unref();
+    return true;
+  }
+  if (process.platform === 'darwin') {
+    execFile('open', ['-a', 'Blender', '--args', '--python', pyPath], (err) => {
+      if (err) shell.showItemInFolder(pyPath);
+    });
+    return true;
+  }
+  shell.showItemInFolder(pyPath);
+  return false;
+}
+
 function runOsascript(script) {
   return new Promise((resolve) => {
     execFile('osascript', ['-e', script], { timeout: 15000 }, (err, stdout, stderr) => {
@@ -403,10 +420,8 @@ print("PiGau: Da dung phong trien lam ${w}x${d}x${h}m thanh cong!")
 `;
     fs.writeFileSync(pyPath, blenderPy, 'utf-8');
     if (isMac) {
-      execFile('open', ['-a', 'Blender', '--args', '--python', pyPath], (err) => {
-        if (err) shell.showItemInFolder(pyPath);
-      });
-      return { ok: true, message: `Đã tạo script dựng phòng triển lãm ${w}×${d}×${h}m tại ${pyPath} và gọi mở Blender!` };
+      launchBlenderWithScript(pyPath);
+      return { ok: true, message: `Đã tạo script và mở Blender dựng phòng triển lãm ${w}×${d}×${h}m!` };
     }
     shell.showItemInFolder(pyPath);
     return { ok: true, message: `Đã tạo script dựng phòng triển lãm ${w}×${d}×${h}m tại ${pyPath}!` };
@@ -437,10 +452,8 @@ print("PiGau: Da dung khoi nha 3D co ban thanh cong!")
 `;
     fs.writeFileSync(pyPath, blenderPy, 'utf-8');
     if (isMac) {
-      execFile('open', ['-a', 'Blender', '--args', '--python', pyPath], (err) => {
-        if (err) shell.showItemInFolder(pyPath);
-      });
-      return { ok: true, message: `Đã tạo script dựng khối nhà 3D tại ${pyPath} và gọi mở Blender!` };
+      launchBlenderWithScript(pyPath);
+      return { ok: true, message: `Đã tạo script và mở Blender dựng khối nhà 3D!` };
     }
     shell.showItemInFolder(pyPath);
     return { ok: true, message: `Đã tạo script dựng khối nhà 3D tại ${pyPath}!` };
