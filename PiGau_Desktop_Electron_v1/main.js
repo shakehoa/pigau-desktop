@@ -298,6 +298,7 @@ ipcMain.handle('pigau:runAutomation', async (_event, recipe, payload = {}) => {
     notes_create: 'Tạo ghi chú kịch bản thật trong Apple Notes',
     mail_draft: 'Tạo bản nháp email thật trong Apple Mail (không tự gửi)',
     blender_house: 'Tạo script Python dựng khối nhà 3D và mở trong Blender',
+    blender_room: 'Tạo script Python dựng phòng/gian triển lãm 3D theo kích thước và mở trong Blender',
     open_tiktok_folder: 'Mở thư mục PiGau/Cho_dang/TikTok',
   };
 
@@ -353,6 +354,62 @@ ipcMain.handle('pigau:runAutomation', async (_event, recipe, payload = {}) => {
     return out.ok
       ? { ok: true, message: 'Đã mở sẵn bản nháp Email trong Apple Mail — bạn kiểm tra rồi bấm Gửi!' }
       : { ok: false, message: 'Không tạo được bản nháp Mail: ' + out.message };
+  }
+
+  if (r === 'blender_room') {
+    const w = Math.max(1, Number(payload.w) || 8);
+    const d = Math.max(1, Number(payload.d) || 4);
+    const h = Math.max(1, Number(payload.h) || 3);
+    const pyPath = path.join(baseDir, 'Scripts', `pigau_room_${w}x${d}x${h}.py`);
+    const blenderPy = `# PiGau Auto-Generated 3D Exhibition Room (${w}m x ${d}m x ${h}m)
+import bpy, math
+bpy.ops.wm.read_factory_settings(use_empty=True)
+# Floor
+bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0, 0))
+floor = bpy.context.active_object
+floor.scale = (${w}, ${d}, 1)
+floor.name = "San_Trien_Lam"
+# Room shell (4 walls, open top/front view)
+bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, ${h}/2))
+room = bpy.context.active_object
+room.scale = (${w}, ${d}, ${h})
+room.name = "Khong_Gian_${w}x${d}x${h}m"
+bpy.ops.object.transform_apply(scale=True)
+bpy.ops.object.mode_set(mode='EDIT')
+bpy.ops.mesh.select_all(action='DESELECT')
+bpy.ops.object.mode_set(mode='OBJECT')
+for p in room.data.polygons:
+    if p.normal.z > 0.8 or p.normal.y < -0.8:
+        p.select = True
+bpy.ops.object.mode_set(mode='EDIT')
+bpy.ops.mesh.delete(type='FACE')
+bpy.ops.mesh.select_all(action='SELECT')
+bpy.ops.mesh.flip_normals()
+bpy.ops.object.mode_set(mode='OBJECT')
+mod = room.modifiers.new(name="Solidify", type='SOLIDIFY')
+mod.thickness = 0.15
+# Area light
+bpy.ops.object.light_add(type='AREA', location=(0, 0, ${h} - 0.25))
+light = bpy.context.active_object
+light.data.energy = 800
+light.data.size = min(${w}, ${d}) * 0.6
+light.name = "Den_Chieu_Sang"
+# Camera
+bpy.ops.object.camera_add(location=(0, -(${d}*1.25), ${h}*0.62), rotation=(math.radians(78), 0, 0))
+cam = bpy.context.active_object
+cam.name = "Camera_Chinh"
+bpy.context.scene.camera = cam
+print("PiGau: Da dung phong trien lam ${w}x${d}x${h}m thanh cong!")
+`;
+    fs.writeFileSync(pyPath, blenderPy, 'utf-8');
+    if (isMac) {
+      execFile('open', ['-a', 'Blender', '--args', '--python', pyPath], (err) => {
+        if (err) shell.showItemInFolder(pyPath);
+      });
+      return { ok: true, message: `Đã tạo script dựng phòng triển lãm ${w}×${d}×${h}m tại ${pyPath} và gọi mở Blender!` };
+    }
+    shell.showItemInFolder(pyPath);
+    return { ok: true, message: `Đã tạo script dựng phòng triển lãm ${w}×${d}×${h}m tại ${pyPath}!` };
   }
 
   if (r === 'blender_house') {
