@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PiGau Universal AI Hub — PiGau Hub • Desktop v15</title>
+  <title>PiGau Universal AI Hub — PiGau Hub • Desktop v16</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1440,7 +1440,7 @@ render();
     if (!pill) return;
     if (currentUser) {
       const shortName = currentUser.email ? currentUser.email.split('@')[0] : 'Cloud';
-      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v15</span>`;
+      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v16</span>`;
     } else {
       pill.innerHTML = `<span class="pg-cloud-dot"></span><span>Đăng nhập Cloud</span>`;
     }
@@ -4870,6 +4870,7 @@ render();
     lastSpoken = clean;
     lastSpokenAt = now;
     const mySeq = ++seq;
+    try { if (window.__pgOnSpeakStart) window.__pgOnSpeakStart(); } catch (_) {}
     try { singleAudio.pause(); } catch (_) {}
     if (curUrl) { try { URL.revokeObjectURL(curUrl); } catch (_) {} curUrl = null; }
     try {
@@ -4907,8 +4908,17 @@ render();
       const url = URL.createObjectURL(blob);
       curUrl = url;
       singleAudio.src = url;
-      singleAudio.onended = () => { if (curUrl === url) { URL.revokeObjectURL(url); curUrl = null; } };
-      await singleAudio.play().catch(() => {});
+      singleAudio.onended = () => {
+        if (curUrl === url) { URL.revokeObjectURL(url); curUrl = null; }
+        try { if (window.__pgOnSpeakEnd) window.__pgOnSpeakEnd(); } catch (_) {}
+      };
+      singleAudio.onerror = () => {
+        if (curUrl === url) { URL.revokeObjectURL(url); curUrl = null; }
+        try { if (window.__pgOnSpeakEnd) window.__pgOnSpeakEnd(); } catch (_) {}
+      };
+      await singleAudio.play().catch(() => {
+        try { if (window.__pgOnSpeakEnd) window.__pgOnSpeakEnd(); } catch (_) {}
+      });
       return true;
     } catch (_) {
       return false;
@@ -5104,7 +5114,7 @@ render();
 </style>
 <div id="pg-v15-live-pill">● Đang nghe…</div>
 <div id="pg-v15-toast"></div>
-<script id="pg-v15-desktop-agent-voice">
+<script id="pg-v16-desktop-agent-voice">
 (function () {
   const SB_URL = 'https://nzfdafsapjeqcpkpahcj.supabase.co';
   const SB_KEY = 'sb_publishable_yQrt2Jyd5Akse67uq2H3HA_Wj0kYCfg';
@@ -5276,6 +5286,21 @@ render();
   let handsFree = false, busyTurn = false, stream = null, actx = null, rec = null, chunks = [], rafId = null;
   let heardSpeech = false, lastLoudAt = 0;
 
+  window.__pgOnSpeakStart = function () {
+    busyTurn = true;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    if (rec && rec.state === 'recording') { try { rec.onstop = null; rec.stop(); } catch (_) {} }
+    showPill('🔊 PiGau (Aoede) đang trả lời…', 'speak');
+  };
+  window.__pgOnSpeakEnd = function () {
+    busyTurn = false;
+    if (handsFree) {
+      setTimeout(() => { if (handsFree && !busyTurn) listenTurn(); }, 250);
+    } else {
+      hidePill();
+    }
+  };
+
   function stopVoice() {
     handsFree = false;
     busyTurn = false;
@@ -5315,7 +5340,7 @@ render();
         form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       }
     }
-    setTimeout(() => { busyTurn = false; if (handsFree) listenTurn(); }, 7000);
+    setTimeout(() => { if (handsFree && busyTurn) { busyTurn = false; listenTurn(); } }, 18000);
   }
 
   async function listenTurn() {
