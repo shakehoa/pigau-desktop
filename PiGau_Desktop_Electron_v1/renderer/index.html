@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PiGau Universal AI Hub — PiGau Hub • Desktop v17</title>
+  <title>PiGau Universal AI Hub — PiGau Hub • Desktop v18</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1440,7 +1440,7 @@ render();
     if (!pill) return;
     if (currentUser) {
       const shortName = currentUser.email ? currentUser.email.split('@')[0] : 'Cloud';
-      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v17</span>`;
+      pill.innerHTML = `<span class="pg-cloud-dot on"></span><span>${escapeHtml(shortName)} • Desktop v18</span>`;
     } else {
       pill.innerHTML = `<span class="pg-cloud-dot"></span><span>Đăng nhập Cloud</span>`;
     }
@@ -4883,7 +4883,14 @@ render();
       });
       if (mySeq !== seq) return false;
       const data = await r.json();
-      if (mySeq !== seq || !data || !data.audioBase64) return false;
+      if (mySeq !== seq) return false;
+      if (!data || !data.audioBase64) {
+        try {
+          if (window.pigauNative && window.pigauNative.sayMac) await window.pigauNative.sayMac(clean);
+        } catch (_) {}
+        try { if (window.__pgOnSpeakEnd) window.__pgOnSpeakEnd(); } catch (_) {}
+        return false;
+      }
       const mime = String(data.mimeType || 'audio/L16;rate=24000');
       const bin = atob(data.audioBase64);
       const pcm = new Uint8Array(bin.length);
@@ -5457,6 +5464,234 @@ render();
       showToast('Chưa có quyền Micro — vào Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Micrô → bật PiGau Hub.', true);
     }
   }
+})();
+</script>
+
+
+<style id="pg-v18-ctx-css">
+  #pg-v18-folder-btn {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    background: #155963;
+    color: #fff;
+    border: none;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(21,89,99,0.2);
+  }
+  #pg-v18-folder-btn.active { background: #1DB584; }
+  #pg-v18-ctx-card {
+    position: fixed;
+    left: 14px;
+    bottom: 64px;
+    z-index: 9990;
+    max-width: 340px;
+    background: rgba(255,255,255,0.96);
+    border: 1px solid rgba(21,89,99,0.22);
+    border-left: 4px solid #1DB584;
+    border-radius: 12px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: #123b42;
+    box-shadow: 0 8px 22px rgba(15,23,42,0.14);
+    display: none;
+  }
+  #pg-v18-ctx-card.on { display: block; }
+</style>
+<div id="pg-v18-ctx-card"></div>
+<script id="pg-v18-workspace-context">
+(function () {
+  const SB_URL = 'https://nzfdafsapjeqcpkpahcj.supabase.co';
+  const SB_KEY = 'sb_publishable_yQrt2Jyd5Akse67uq2H3HA_Wj0kYCfg';
+  const realFetch = window.fetch.bind(window);
+  const ctxCard = document.getElementById('pg-v18-ctx-card');
+
+  // Persistent short-term session memory for follow-up commands!
+  window.__PG_CTX = {
+    activeFolder: '',
+    folderName: '',
+    files: [],
+    combinedText: '',
+    lastSummary: '',
+    lastOutputFile: '',
+  };
+
+  function getTk() {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || (!k.includes('auth-token') && !k.includes('sb-'))) continue;
+        const v = localStorage.getItem(k);
+        if (!v || v[0] !== '{') continue;
+        const obj = JSON.parse(v);
+        if (obj && obj.access_token) return obj.access_token;
+        if (obj && obj.currentSession && obj.currentSession.access_token) return obj.currentSession.access_token;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function renderCtxCard() {
+    if (!ctxCard) return;
+    const c = window.__PG_CTX;
+    if (!c.activeFolder && !c.lastSummary) { ctxCard.className = ''; return; }
+    ctxCard.className = 'on';
+    const parts = [];
+    if (c.folderName) parts.push(`<b>📁 ${c.folderName}</b> (${c.files.length} file)`);
+    if (c.lastSummary) parts.push('✓ Đã nhớ báo cáo gần nhất — nói <i>"xuất Excel"</i> hoặc <i>"dựng PowerPoint"</i> để làm tiếp');
+    ctxCard.innerHTML = parts.join('<br>');
+  }
+
+  function mountFolderBtn() {
+    const bar = document.getElementById('pg-v12-status-bar');
+    if (!bar || document.getElementById('pg-v18-folder-btn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'pg-v18-folder-btn';
+    btn.textContent = '📁 Chọn thư mục';
+    btn.title = 'Chọn thư mục tài liệu để PiGau đọc, báo cáo và xuất Excel / PowerPoint';
+    btn.onclick = async () => {
+      if (!window.pigauNative || !window.pigauNative.pickFolder) return;
+      const res = await window.pigauNative.pickFolder();
+      if (!res || !res.ok) return;
+      window.__PG_CTX.activeFolder = res.folderPath;
+      window.__PG_CTX.folderName = res.folderName;
+      window.__PG_CTX.files = res.files || [];
+      window.__PG_CTX.combinedText = res.combinedText || '';
+      btn.classList.add('active');
+      btn.textContent = `📁 ${res.folderName} (${(res.files || []).length})`;
+      renderCtxCard();
+      if (res.files && res.files.length) {
+        summarizeActiveFolder(`Hãy đọc và báo cáo tóm tắt ngắn gọn các tài liệu trong thư mục ${res.folderName}`);
+      } else {
+        if (window.pgSpeakAoede) window.pgSpeakAoede('Thư mục này chưa có file văn bản nào để đọc.');
+      }
+    };
+    bar.appendChild(btn);
+  }
+  setTimeout(mountFolderBtn, 400);
+  setInterval(mountFolderBtn, 2500);
+
+  async function callBrain(promptText) {
+    const headers = { 'Content-Type': 'application/json', 'apikey': SB_KEY };
+    const tk = getTk();
+    if (tk) headers['Authorization'] = 'Bearer ' + tk;
+    const r = await realFetch(SB_URL + '/functions/v1/super-responder', {
+      method: 'POST', headers,
+      body: JSON.stringify({ mode: 'chat', prompt: promptText }),
+    });
+    const j = await r.json();
+    return String((j && j.reply) || '').trim();
+  }
+
+  async function summarizeActiveFolder(userReq) {
+    const c = window.__PG_CTX;
+    if (!c.combinedText) return false;
+    const prompt = `${userReq}\n\nDữ liệu thật đọc từ thư mục "${c.folderName}" (${c.files.map(f => f.name).join(', ')}):\n${c.combinedText.slice(0, 14000)}`;
+    const reply = await callBrain(prompt);
+    if (reply) {
+      c.lastSummary = reply;
+      renderCtxCard();
+      if (window.pgSpeakAoede) window.pgSpeakAoede(reply.slice(0, 500));
+    }
+    return true;
+  }
+
+  async function exportExcelFromContext(userReq) {
+    const c = window.__PG_CTX;
+    const src = c.lastSummary || c.combinedText;
+    if (!src) return false;
+    const aiText = await callBrain(
+      `Dựa trên nội dung dưới đây, hãy xuất BẢNG DỮ LIỆU CSV thuần (dòng đầu là tiêu đề cột tiếng Việt, không bọc markdown \`\`\`, không lời giải thích) để mở thẳng trong Excel.\nYêu cầu: ${userReq}\n\nNội dung gốc:\n${src.slice(0, 12000)}`
+    );
+    const cleaned = aiText.replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+    const rows = cleaned.split(/\n+/).filter(Boolean).map(line => line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(s => s.replace(/^"|"$/g, '').trim()));
+    const res = await window.pigauNative.createExcelReport({
+      title: 'Bao_cao_' + (c.folderName || 'PiGau'),
+      rows,
+      content: src,
+    });
+    if (res && res.ok) {
+      c.lastOutputFile = res.filePath;
+      renderCtxCard();
+      if (window.pgSpeakAoede) window.pgSpeakAoede('Đã tổng hợp và mở báo cáo bằng Microsoft Excel cho bạn rồi nhé.');
+    }
+    return true;
+  }
+
+  async function exportPptxFromContext(userReq) {
+    const c = window.__PG_CTX;
+    const src = c.lastSummary || c.combinedText;
+    if (!src) return false;
+    const aiText = await callBrain(
+      `Dựa trên nội dung dưới đây, hãy trả về DUY NHẤT một JSON array gồm 4-6 slide tiếng Việt theo định dạng [{"title":"...","bullets":["...","..."]}]. Không kèm markdown \`\`\` hay chữ ngoài JSON.\nYêu cầu: ${userReq}\n\nNội dung gốc:\n${src.slice(0, 12000)}`
+    );
+    let slides = [];
+    try {
+      const m = aiText.match(/\[[\s\S]*\]/);
+      if (m) slides = JSON.parse(m[0]);
+    } catch (_) {}
+    if (!Array.isArray(slides) || !slides.length) {
+      slides = [{ title: 'Báo cáo tổng hợp: ' + (c.folderName || 'PiGau'), bullets: src.split(/\n+/).filter(Boolean).slice(0, 6) }];
+    }
+    const res = await window.pigauNative.createPptxReport({
+      title: 'Slide_' + (c.folderName || 'PiGau'),
+      slides,
+    });
+    if (res && res.ok) {
+      c.lastOutputFile = res.filePath;
+      renderCtxCard();
+      if (window.pgSpeakAoede) window.pgSpeakAoede(`Đã dựng xong ${slides.length} slide PowerPoint và mở trực tiếp cho bạn rồi nhé.`);
+    }
+    return true;
+  }
+
+  // Intercept follow-up commands referencing the active folder / last report BEFORE regular handlers!
+  function interceptFollowUp(rawText) {
+    const t = String(rawText || '').trim();
+    if (!t || !window.pigauNative) return null;
+    const low = t.toLowerCase();
+    const hasCtx = !!(window.__PG_CTX.combinedText || window.__PG_CTX.lastSummary);
+    if (!hasCtx) return null;
+    if (/(excel|exel|bảng\s*tính|csv|xlsx)/i.test(low) && /(tổng\s*hợp|xuất|dựng|tạo|làm|chuyển|báo\s*cáo)/i.test(low)) {
+      return () => exportExcelFromContext(t);
+    }
+    if (/(powerpoint|ppt|pptx|slide)/i.test(low) && /(tổng\s*hợp|xuất|dựng|tạo|làm|chuyển|báo\s*cáo)/i.test(low)) {
+      return () => exportPptxFromContext(t);
+    }
+    if (/(đọc|tóm\s*tắt|báo\s*cáo)\s*(lại|thư\s*mục|folder|tài\s*liệu)/i.test(low)) {
+      return () => summarizeActiveFolder(t);
+    }
+    return null;
+  }
+
+  window.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!form || form.id !== 'homeCmdForm') return;
+    const inp = document.getElementById('homeCmdInput');
+    const val = inp ? String(inp.value || '').trim() : '';
+    const fn = interceptFollowUp(val);
+    if (!fn) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    if (inp) inp.value = '';
+    fn();
+  }, true);
+
+  window.addEventListener('click', (e) => {
+    const sub = e.target && e.target.closest && e.target.closest('#homeCmdForm button[type="submit"], #homeCmdForm button');
+    if (!sub) return;
+    const inp = document.getElementById('homeCmdInput');
+    const val = inp ? String(inp.value || '').trim() : '';
+    const fn = interceptFollowUp(val);
+    if (!fn) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    if (inp) inp.value = '';
+    fn();
+  }, true);
 })();
 </script>
 
